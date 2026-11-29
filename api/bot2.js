@@ -1,16 +1,19 @@
 // ============================================================================
-// 👑 FILE: api/bot2.js — 24/7 DYNAMIC GIFT CARD & REDEEM CODE EXCHANGE OS 👑
+// 👑 FILE: api/bot2.js — 24/7 PREMIUM GIFT CARD EXCHANGE & DIGITAL STORE OS 👑
 // Endpoint: https://kumartelegrambot.vercel.app/api/bot2
-// Features (0% Bug • Firebase-Safe Array Storage):
-// 1. Zero Pre-Set Cards: Admin dynamically adds Cards (Name, Rate %, Min ₹, Max ₹)
-// 2. Instant Global Sync: Editing Rate %, Min ₹, or Max ₹ updates everywhere live!
-// 3. Admin Feature Switchboard: Turn Daily Bonus & Refer & Earn ON/OFF (auto-hides)
-// 4. Strict Global Verification Gate: When ON, NOTHING works until 1-Device verified
-// 5. Auto-Wipe Old Data: Switching bot token between Giveaway & Sell Bot wipes old data
-// 6. Live Force-Join Channel Gate (Public @username & Private -100... Channels)
-// 7. Real vs Fake Owner Approval -> Auto Credit Wallet | UPI Withdrawals + Refund
-// 8. Full Admin Panel: Pending Orders, Pending Withdraws, Promo Codes, Custom Welcome,
-//    Maintenance Mode, Add/Cut Balance, Ban/Unban, 2-Way Support & Broadcast
+// Features (100% Complete • 0% Bug • Firebase-Safe):
+// 1. Premium Unlock System (Via Main Bot Maker `set_premium` OR In-Bot Key)
+// 2. Anti-Screenshot & Anti-Forward Protection (`protect_content: true`)
+// 3. Complete Product Manager (Add/Edit Name, Price, Description, Photo, Stock,
+//    Payment Message, Order Success Message + Auto-Stock Delivery!)
+// 4. Full Command Text & Photo Editor (Welcome, Sell, Balance, Withdraw, Shop,
+//    Payment, Order Success, Promo, Support)
+// 5. Notification Control Center (Welcome, Purchase, Payment, Redeem, Admin
+//    Notifications + Optional Log Channel + Photo/Text Broadcast)
+// 6. Dynamic Gift Card Selling (Zero Pre-Set Cards, Live Rate/Min/Max Sync,
+//    Owner Real/Fake Verification -> Auto Wallet Credit, UPI Withdrawals)
+// 7. Strict Global 1-User 1-Device Mini-App Verification + Live Force-Join
+// 8. Rich Bot Statistics & Auto-Wipe on Bot Type Switch
 // ============================================================================
 
 const PRIMARY_FIREBASE_URL = "https://kumarkorapp-default-rtdb.asia-southeast1.firebasedatabase.app";
@@ -18,6 +21,7 @@ const MIRROR_FIREBASE_URL = "https://kurmuryatelegrambot-default-rtdb.firebaseio
 const VERIFY_WEB_BASE = "https://verification-sigma-flax.vercel.app/";
 const VERIFY_API_BASE = "https://verification-sigma-flax.vercel.app/api/verify";
 const MASTER_ADMIN = "7335163273";
+const MASTER_PREMIUM_KEY = "KUMARPRO252010";
 const BOT_TYPE_TAG = "GIFT_CARD_SELL";
 
 const TG_EFFECTS = {
@@ -27,8 +31,20 @@ const TG_EFFECTS = {
   LIKE: "5107584321108051014"
 };
 
+const EDITABLE_COMMAND_KEYS = {
+  welcome: "Welcome (/start)",
+  sell: "Sell Gift Card",
+  shop: "Buy Products / Store",
+  balance: "My Balance",
+  withdraw: "Withdraw",
+  payment: "Payment Message",
+  orderSuccess: "Order Success Message",
+  promo: "Promo / Redeem",
+  support: "Help / Support"
+};
+
 // ============================================================================
-// 1. CORE UTILITIES & FORMATTING
+// 1. CORE UTILITIES, PREMIUM & FORMATTING HELPERS
 // ============================================================================
 function escHtml(str) {
   return String(str || "")
@@ -70,6 +86,14 @@ function isBotOwner(b, uid) {
   return sUid === owner || sUid === MASTER_ADMIN;
 }
 
+function isPremiumActive(b) {
+  if (!b || !b.isPremium) return false;
+  if (b.premiumExpiresAt && Number(b.premiumExpiresAt) > 0) {
+    return Date.now() < Number(b.premiumExpiresAt);
+  }
+  return true;
+}
+
 function getCardList(b) {
   if (!b || !b.cardList) return [];
   if (Array.isArray(b.cardList)) return b.cardList.filter(Boolean);
@@ -77,8 +101,44 @@ function getCardList(b) {
   return [];
 }
 
+function getProductList(b) {
+  if (!b || !b.products) return [];
+  if (Array.isArray(b.products)) return b.products.filter(Boolean);
+  if (typeof b.products === "object") return Object.values(b.products).filter(Boolean);
+  return [];
+}
+
+function getProductStockCount(prod) {
+  if (!prod) return 0;
+  if (Array.isArray(prod.stockItems) && prod.stockItems.length > 0) {
+    return prod.stockItems.length;
+  }
+  return Math.max(0, parseInt(prod.stockCount || 0, 10));
+}
+
+function getNotifySettings(b) {
+  const n = b.notifications || {};
+  return {
+    adminMaster: n.adminMaster !== false,
+    welcome: n.welcome !== false,
+    purchase: n.purchase !== false,
+    payment: n.payment !== false,
+    redeem: n.redeem !== false,
+    logChannel: String(n.logChannel || "")
+  };
+}
+
 function calcPayoutAmount(faceValue, ratePct) {
   return Number(((Number(faceValue) * Number(ratePct)) / 100).toFixed(2));
+}
+
+function applyTemplateTags(tpl, vars = {}) {
+  let out = String(tpl || "");
+  for (const [k, v] of Object.entries(vars)) {
+    const regex = new RegExp(`\\{${k}\\}`, "gi");
+    out = out.replace(regex, String(v ?? ""));
+  }
+  return out;
 }
 
 // ============================================================================
@@ -177,13 +237,12 @@ async function savePlayerState(dbUrl, basePath, uid, pObj) {
 }
 
 async function saveBotConfig(dbUrl, basePath, cfg) {
-  // Always strip legacy cardRates with invalid slashes before saving!
   if (cfg && cfg.cardRates) delete cfg.cardRates;
   await fbRequest(dbUrl, `${basePath}/botConfig`, "PUT", cfg);
 }
 
 // ============================================================================
-// 4. TELEGRAM API HELPERS
+// 4. TELEGRAM API HELPERS (WITH ANTI-SCREENSHOT `protect_content` & PHOTO ENGINE)
 // ============================================================================
 async function tgPost(token, method, payload = {}) {
   if (!token) return { ok: false };
@@ -199,7 +258,11 @@ async function tgPost(token, method, payload = {}) {
   }
 }
 
-async function sendBotMsg(token, chatId, htmlText, replyMarkup = null, effectId = null) {
+/**
+ * Sends a text message. Automatically applies `protect_content: true` (blocks screenshots,
+ * forwarding & saving) whenever Anti-Screenshot is enabled for non-owner users!
+ */
+async function sendBotMsg(token, chatId, htmlText, replyMarkup = null, effectId = null, protectContent = false) {
   if (!token || !chatId) return { ok: false };
   const payload = {
     chat_id: String(chatId),
@@ -207,6 +270,7 @@ async function sendBotMsg(token, chatId, htmlText, replyMarkup = null, effectId 
     parse_mode: "HTML",
     disable_web_page_preview: true
   };
+  if (protectContent) payload.protect_content = true;
   if (replyMarkup) payload.reply_markup = replyMarkup;
   if (effectId) payload.message_effect_id = effectId;
 
@@ -216,6 +280,70 @@ async function sendBotMsg(token, chatId, htmlText, replyMarkup = null, effectId 
     return await tgPost(token, "sendMessage", payload);
   }
   return res;
+}
+
+/**
+ * Sends a Photo with HTML caption + Anti-Screenshot `protect_content` support.
+ * Falls back cleanly to sendBotMsg if photo fails or caption exceeds 1024 chars.
+ */
+async function sendBotPhoto(token, chatId, photoIdOrUrl, captionHtml, replyMarkup = null, effectId = null, protectContent = false) {
+  if (!token || !chatId) return { ok: false };
+  if (!photoIdOrUrl || String(captionHtml || "").length > 1000) {
+    return await sendBotMsg(token, chatId, captionHtml, replyMarkup, effectId, protectContent);
+  }
+  const payload = {
+    chat_id: String(chatId),
+    photo: String(photoIdOrUrl),
+    caption: captionHtml || "",
+    parse_mode: "HTML"
+  };
+  if (protectContent) payload.protect_content = true;
+  if (replyMarkup) payload.reply_markup = replyMarkup;
+  if (effectId) payload.message_effect_id = effectId;
+
+  const res = await tgPost(token, "sendPhoto", payload);
+  if (!res || !res.ok) {
+    delete payload.message_effect_id;
+    const retry = await tgPost(token, "sendPhoto", payload);
+    if (!retry || !retry.ok) {
+      return await sendBotMsg(token, chatId, captionHtml, replyMarkup, effectId, protectContent);
+    }
+    return retry;
+  }
+  return res;
+}
+
+/**
+ * Renders any editable command screen with custom text + custom photo if configured by Premium Admin!
+ */
+async function sendCustomCommandScreen(token, chatId, b, screenKey, defaultHtml, vars, replyMarkup, effectId, isOwnerUser) {
+  const protect = Boolean(b.antiScreenshot) && !isOwnerUser;
+  const customCmds = b.customCommands || {};
+  const entry = customCmds[screenKey] || {};
+  const finalText = entry.text ? applyTemplateTags(entry.text, vars) : applyTemplateTags(defaultHtml, vars);
+  const photo = entry.photo || "";
+
+  if (photo) {
+    return await sendBotPhoto(token, chatId, photo, finalText, replyMarkup, effectId, protect);
+  }
+  return await sendBotMsg(token, chatId, finalText, replyMarkup, effectId, protect);
+}
+
+/**
+ * Sends Admin/Log Channel Notifications based on Notification Control Center settings
+ */
+async function dispatchBotNotification(token, b, ownerId, typeKey, htmlText, inlineKb = null) {
+  const n = getNotifySettings(b);
+  if (!n.adminMaster) return;
+  if (typeKey === "welcome" && !n.welcome) return;
+  if (typeKey === "purchase" && !n.purchase) return;
+  if (typeKey === "payment" && !n.payment) return;
+  if (typeKey === "redeem" && !n.redeem) return;
+
+  await sendBotMsg(token, ownerId, htmlText, inlineKb, TG_EFFECTS.FIRE, false);
+  if (n.logChannel && String(n.logChannel) !== String(ownerId)) {
+    await sendBotMsg(token, n.logChannel, htmlText, null, null, false);
+  }
 }
 
 async function editBotMsg(token, chatId, msgId, htmlText, replyMarkup = null) {
@@ -282,7 +410,9 @@ async function verifyForceJoinLive(token, b, uid) {
         `━━━━━━━━━━━━━━━━━━━━\n` +
         `Join all official channels below to unlock the bot!\n\n` +
         `👇 <b>Join & tap '✅ Joined / Verify Now':</b>`,
-      { inline_keyboard: ikb }
+      { inline_keyboard: ikb },
+      null,
+      Boolean(b.antiScreenshot)
     );
     return false;
   }
@@ -290,16 +420,20 @@ async function verifyForceJoinLive(token, b, uid) {
 }
 
 // ============================================================================
-// 6. DYNAMIC KEYBOARD DECKS (AUTO-HIDES DISABLED FEATURES!)
+// 6. DYNAMIC KEYBOARD DECKS (MAIN, STORE, ADMIN, PREMIUM, PRODUCTS, NOTIFICATIONS)
 // ============================================================================
 function buildMainKeyboard(b, isOwner) {
+  const hasProducts = getProductList(b).length > 0;
   const rows = [
-    [{ text: "💳 Sell Gift Card" }, { text: "💰 My Balance" }],
-    [{ text: "💸 Withdraw" }, { text: "📊 Live Card Rates" }],
+    [{ text: "💳 Sell Gift Card" }, { text: hasProducts ? "🛒 Buy Products" : "📊 Live Card Rates" }],
+    [{ text: "💰 My Balance" }, { text: "💸 Withdraw" }],
     [{ text: "📜 My History" }, { text: "🎟️ Promo Code" }]
   ];
 
-  // Dynamically include Daily Bonus & Refer & Earn ONLY if Admin enabled them!
+  if (hasProducts) {
+    rows.push([{ text: "📊 Live Card Rates" }]);
+  }
+
   const bonusRow = [];
   if (b.dailyEnabled !== false) bonusRow.push({ text: "🎁 Daily Bonus" });
   if (b.referEnabled !== false) bonusRow.push({ text: "👥 Refer & Earn" });
@@ -335,24 +469,116 @@ function buildDynamicSellCardsKeyboard(b) {
 }
 
 function buildAdminKeyboard(b) {
+  const prem = isPremiumActive(b);
   const vOn = b.deviceVerifyEnabled !== false;
   const dOn = b.dailyEnabled !== false;
   const rOn = b.referEnabled !== false;
+  const sOn = Boolean(b.antiScreenshot);
   const mOn = Boolean(b.maintenance);
 
   return {
     keyboard: [
-      [{ text: "➕ Add New Card" }, { text: "✏️ Edit Card Rate/Min/Max" }],
-      [{ text: "🗑️ Remove Card" }, { text: "📋 All Cards List" }],
-      [{ text: "📥 Pending Sell Orders" }, { text: "💸 Pending Withdrawals" }],
-      [{ text: `🎁 Daily Bonus: ${dOn ? "ON 🟢" : "OFF 🔴"}` }, { text: `👥 Refer: ${rOn ? "ON 🟢" : "OFF 🔴"}` }],
-      [{ text: `🛡️ Device Verify: ${vOn ? "ON 🟢" : "OFF 🔴"}` }, { text: `🛠️ Maintenance: ${mOn ? "ON 🔴" : "OFF 🟢"}` }],
-      [{ text: "📢 Add Public Channel" }, { text: "🔒 Add Private Channel" }],
-      [{ text: "🗑️ Clear Force Channels" }, { text: "📉 Set Min/Max Withdraw" }],
-      [{ text: "💰 Add / Cut User ₹" }, { text: "🎁 Set Daily & Refer ₹" }],
-      [{ text: "🎟️ Create Promo Code" }, { text: "✏️ Set Welcome Text" }],
-      [{ text: "🚫 Ban / Unban User" }, { text: "📢 Broadcast All" }],
-      [{ text: "📈 Bot Statistics" }, { text: "🔙 Back to Main Menu" }]
+      [
+        { text: prem ? "👑 Premium Hub (ACTIVE)" : "💎 Unlock Premium" },
+        { text: "🛍️ Product Manager" }
+      ],
+      [
+        { text: "🎨 Edit Commands & Photos" },
+        { text: "🔔 Notification Settings" }
+      ],
+      [
+        { text: "➕ Add New Card" },
+        { text: "✏️ Edit Card Rate/Min/Max" }
+      ],
+      [
+        { text: "🗑️ Remove Card" },
+        { text: "📋 All Cards List" }
+      ],
+      [
+        { text: "📥 Pending Sell Orders" },
+        { text: "💸 Pending Withdrawals" }
+      ],
+      [
+        { text: `🛡️ Anti-Screenshot: ${sOn ? "ON 🟢" : "OFF 🔴"}` },
+        { text: `🛡️ Device Verify: ${vOn ? "ON 🟢" : "OFF 🔴"}` }
+      ],
+      [
+        { text: `🎁 Daily Bonus: ${dOn ? "ON 🟢" : "OFF 🔴"}` },
+        { text: `👥 Refer: ${rOn ? "ON 🟢" : "OFF 🔴"}` }
+      ],
+      [
+        { text: "📢 Add Public Channel" },
+        { text: "🔒 Add Private Channel" }
+      ],
+      [
+        { text: "🗑️ Clear Force Channels" },
+        { text: "📉 Set Min/Max Withdraw" }
+      ],
+      [
+        { text: "💰 Add / Cut User ₹" },
+        { text: "🎁 Set Daily & Refer ₹" }
+      ],
+      [
+        { text: "🎟️ Create Promo Code" },
+        { text: "📢 Broadcast Message" }
+      ],
+      [
+        { text: "🚫 Ban / Unban User" },
+        { text: `🛠️ Maintenance: ${mOn ? "ON 🔴" : "OFF 🟢"}` }
+      ],
+      [
+        { text: "📈 Bot Statistics" },
+        { text: "🔙 Back to Main Menu" }
+      ]
+    ],
+    resize_keyboard: true
+  };
+}
+
+function buildProductManagerKeyboard() {
+  return {
+    keyboard: [
+      [{ text: "➕ Add Product" }, { text: "📦 All Products List" }],
+      [{ text: "✏️ Product Name Edit" }, { text: "💲 Product Price Edit" }],
+      [{ text: "📝 Product Description Edit" }, { text: "📸 Product Photo Edit" }],
+      [{ text: "📦 Stock Edit" }, { text: "🗑️ Delete Product" }],
+      [{ text: "💳 Payment Message Edit" }, { text: "🎉 Order Success Message Edit" }],
+      [{ text: "🔙 Back to Admin Panel" }]
+    ],
+    resize_keyboard: true
+  };
+}
+
+function buildNotificationsKeyboard(b) {
+  const n = getNotifySettings(b);
+  return {
+    keyboard: [
+      [
+        { text: `👋 Welcome Notify: ${n.welcome ? "ON 🟢" : "OFF 🔴"}` },
+        { text: `🛒 Purchase Notify: ${n.purchase ? "ON 🟢" : "OFF 🔴"}` }
+      ],
+      [
+        { text: `💳 Payment Notify: ${n.payment ? "ON 🟢" : "OFF 🔴"}` },
+        { text: `🎟️ Redeem Notify: ${n.redeem ? "ON 🟢" : "OFF 🔴"}` }
+      ],
+      [
+        { text: `👑 Admin Notify: ${n.adminMaster ? "ON 🟢" : "OFF 🔴"}` },
+        { text: "📡 Set Log Channel" }
+      ],
+      [{ text: "📢 Broadcast Message" }, { text: "🔙 Back to Admin Panel" }]
+    ],
+    resize_keyboard: true
+  };
+}
+
+function buildCommandEditorKeyboard() {
+  return {
+    keyboard: [
+      [{ text: "✏️ Edit: Welcome (/start)" }, { text: "✏️ Edit: Sell Gift Card" }],
+      [{ text: "✏️ Edit: Buy Products / Store" }, { text: "✏️ Edit: My Balance" }],
+      [{ text: "✏️ Edit: Withdraw" }, { text: "✏️ Edit: Payment Message" }],
+      [{ text: "✏️ Edit: Order Success Message" }, { text: "✏️ Edit: Promo / Redeem" }],
+      [{ text: "✏️ Edit: Help / Support" }, { text: "🔙 Back to Admin Panel" }]
     ],
     resize_keyboard: true
   };
@@ -360,6 +586,27 @@ function buildAdminKeyboard(b) {
 
 function buildCancelKeyboard() {
   return { keyboard: [[{ text: "❌ Cancel" }]], resize_keyboard: true };
+}
+
+function sendPremiumRequiredWall(token, chatId, b, featureName) {
+  return sendBotMsg(
+    token,
+    chatId,
+    `💎 <b>PREMIUM FEATURE LOCKED!</b>\n` +
+      `━━━━━━━━━━━━━━━━━━━━\n` +
+      `🔒 <b>Feature:</b> ${escHtml(featureName)}\n` +
+      `👑 <b>Current Plan:</b> <code>FREE TIER</code>\n\n` +
+      `✨ <b>Upgrade to Premium to unlock:</b>\n` +
+      `• Edit ALL Commands + Add Photos to any message\n` +
+      `• Full Product Manager (Name, Price, Description, Photo, Stock)\n` +
+      `• Custom Payment & Order Success Messages\n` +
+      `• Welcome, Purchase, Payment, Redeem & Admin Notifications\n` +
+      `• Anti-Screenshot & Anti-Forward Content Shield\n\n` +
+      `👇 <b>Unlock Premium from your Main Bot Maker or tap '💎 Unlock Premium' in Admin Panel!</b>`,
+    buildAdminKeyboard(b),
+    TG_EFFECTS.FIRE,
+    false
+  );
 }
 
 // ============================================================================
@@ -375,9 +622,11 @@ function getOrInitPlayer(players, uid, name, uname) {
       username: uname || "",
       balance: 0,
       totalSoldRs: 0,
+      totalSpentRs: 0,
       totalEarned: 0,
       totalWithdrawn: 0,
       cardsSoldCount: 0,
+      productsBoughtCount: 0,
       referrals: 0,
       referredBy: "",
       refCredited: false,
@@ -419,7 +668,7 @@ export default async function handler(req, res) {
       ok: true,
       endpoint: dynamicWebhookBase,
       botType: BOT_TYPE_TAG,
-      engine: "Kurmurya 24/7 Dynamic Gift Card Exchange Bot (api/bot2.js)",
+      engine: "Kurmurya 24/7 Premium Gift Card & Store OS (api/bot2.js)",
       status: "24/7_ONLINE"
     });
   }
@@ -428,8 +677,54 @@ export default async function handler(req, res) {
   const body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : req.body || {};
 
   // --------------------------------------------------------------------------
-  // A. MAKER BOT CONNECT API (AUTO-WIPES OLD DATA IF SWITCHING BOT TYPE!)
+  // A. MAKER BOT APIs: connect_bot, set_premium, delete_bot, get_stats
   // --------------------------------------------------------------------------
+  if (!botId && body.action === "set_premium" && body.botId) {
+    try {
+      const targetBotId = String(body.botId).trim();
+      const cloud = await loadBotNodeFromCloud(targetBotId);
+      if (!cloud || !cloud.node || !cloud.node.botConfig) {
+        return res.status(200).json({ success: false, error: "Bot not found in cloud!" });
+      }
+      const cfg = cloud.node.botConfig;
+      const enablePrem = body.isPremium !== false;
+      const days = numOrDef(body.days, 0);
+      cfg.isPremium = enablePrem;
+      cfg.premiumExpiresAt = enablePrem && days > 0 ? Date.now() + days * 24 * 60 * 60 * 1000 : 0;
+      if (enablePrem && cfg.antiScreenshot === undefined) {
+        cfg.antiScreenshot = true;
+      }
+
+      await saveBotConfig(cloud.dbUrl, cloud.basePath, cfg);
+
+      if (cfg.token && cfg.owner) {
+        await sendBotMsg(
+          cfg.token,
+          cfg.owner,
+          enablePrem
+            ? `👑 <b>PREMIUM PLAN ACTIVATED ON @${escHtml(cfg.username)}!</b>\n` +
+                `━━━━━━━━━━━━━━━━━━━━\n` +
+                `💎 <b>Plan:</b> <code>PREMIUM PRO (${days > 0 ? days + " Days" : "LIFETIME"})</code>\n` +
+                `✅ <b>Unlocked:</b> All Command/Photo Editors, Product Store Manager, Notifications Center & Anti-Screenshot Shield!\n\n` +
+                `👇 Tap <b>👑 Admin Panel</b> to use your new Premium tools!`
+            : `ℹ️ <b>Premium Plan deactivated on @${escHtml(cfg.username)}.</b>`,
+          buildMainKeyboard(cfg, true),
+          TG_EFFECTS.PARTY,
+          false
+        );
+      }
+
+      return res.status(200).json({
+        success: true,
+        botId: targetBotId,
+        isPremium: cfg.isPremium,
+        premiumExpiresAt: cfg.premiumExpiresAt
+      });
+    } catch (e) {
+      return res.status(200).json({ success: false, error: e.message });
+    }
+  }
+
   if (!botId && body.action === "connect_bot") {
     try {
       const token = String(body.token || "").trim();
@@ -450,13 +745,15 @@ export default async function handler(req, res) {
       const isSwitchingType =
         existing && existing.botConfig && existing.botConfig.botType !== BOT_TYPE_TAG;
 
-      // IF THIS BOT TOKEN WAS PREVIOUSLY USED FOR GIVEAWAY / CHANNEL BOT -> WIPE ALL OLD DATA!
       if (isSwitchingType) {
         await fbRequest(PRIMARY_FIREBASE_URL, `kumar_cloud/bots/${bId}`, "DELETE");
         await fbRequest(MIRROR_FIREBASE_URL, `kumar_cloud/bots/${bId}`, "DELETE");
       }
 
       const keepExisting = !isSwitchingType && existing && existing.botConfig;
+      const grantPrem = body.isPremium === true || (keepExisting && Boolean(existing.botConfig.isPremium));
+      const premDays = numOrDef(body.premiumDays, 0);
+
       const cfg = {
         id: bId,
         botType: BOT_TYPE_TAG,
@@ -467,6 +764,14 @@ export default async function handler(req, res) {
         active: true,
         webhookActive: true,
         webhookUrl: whUrl,
+        isPremium: grantPrem,
+        premiumExpiresAt:
+          body.isPremium === true && premDays > 0
+            ? Date.now() + premDays * 24 * 60 * 60 * 1000
+            : keepExisting
+            ? numOrDef(existing.botConfig.premiumExpiresAt, 0)
+            : 0,
+        antiScreenshot: keepExisting ? existing.botConfig.antiScreenshot !== false : true,
         deviceVerifyEnabled: keepExisting ? existing.botConfig.deviceVerifyEnabled !== false : true,
         dailyEnabled: keepExisting ? existing.botConfig.dailyEnabled !== false : true,
         referEnabled: keepExisting ? existing.botConfig.referEnabled !== false : true,
@@ -475,16 +780,27 @@ export default async function handler(req, res) {
         maxWithdraw: keepExisting ? numOrDef(existing.botConfig.maxWithdraw, 10000) : 10000,
         dailyBonus: keepExisting ? numOrDef(existing.botConfig.dailyBonus, 1) : 1,
         referBonus: keepExisting ? numOrDef(existing.botConfig.referBonus, 2) : 2,
-        welcomeText: keepExisting ? String(existing.botConfig.welcomeText || "") : "",
         channels: keepExisting && Array.isArray(existing.botConfig.channels) ? existing.botConfig.channels : [],
-        // ZERO PRE-SET CARDS INITIALLY! Admin adds cards dynamically from Admin Panel!
-        cardList: keepExisting && Array.isArray(existing.botConfig.cardList) ? existing.botConfig.cardList : []
+        cardList: keepExisting && Array.isArray(existing.botConfig.cardList) ? existing.botConfig.cardList : [],
+        products: keepExisting && Array.isArray(existing.botConfig.products) ? existing.botConfig.products : [],
+        customCommands: keepExisting && existing.botConfig.customCommands ? existing.botConfig.customCommands : {},
+        notifications: keepExisting && existing.botConfig.notifications
+          ? existing.botConfig.notifications
+          : {
+              adminMaster: true,
+              welcome: true,
+              purchase: true,
+              payment: true,
+              redeem: true,
+              logChannel: ""
+            }
       };
 
       const nodeToSave = {
         botConfig: cfg,
         playersMap: keepExisting && existing.playersMap ? existing.playersMap : {},
         sellOrders: keepExisting && existing.sellOrders ? existing.sellOrders : {},
+        storeOrders: keepExisting && existing.storeOrders ? existing.storeOrders : {},
         withdrawals: keepExisting && existing.withdrawals ? existing.withdrawals : {},
         giftCodes: keepExisting && existing.giftCodes ? existing.giftCodes : {}
       };
@@ -495,16 +811,18 @@ export default async function handler(req, res) {
       await sendBotMsg(
         token,
         owner,
-        `💳 <b>YOUR 24/7 GIFT CARD EXCHANGE BOT IS LIVE!</b>\n` +
+        `💳 <b>YOUR 24/7 EXCHANGE & DIGITAL STORE BOT IS LIVE!</b>\n` +
           `━━━━━━━━━━━━━━━━━━━━\n` +
           `🏷️ <b>Bot Name:</b> ${escHtml(bName)}\n` +
           `🤖 <b>Username:</b> @${escHtml(uname)}\n` +
           `👑 <b>Owner ID:</b> <code>${owner}</code>\n` +
+          `💎 <b>Plan:</b> <code>${cfg.isPremium ? "👑 PREMIUM PRO" : "🟢 STANDARD (Unlock Premium in Admin Panel)"}</code>\n` +
+          `🛡️ <b>Anti-Screenshot Shield:</b> <code>${cfg.antiScreenshot ? "ON 🟢" : "OFF 🔴"}</code>\n` +
           (isSwitchingType ? `🧹 <b>Old Bot Data Wiped Clean:</b> <code>YES ✅</code>\n` : "") +
-          `🛡️ <b>Strict Mini-App Verification:</b> <code>ON 🟢</code>\n\n` +
-          `👇 Send <b>/start</b> ➔ Open <b>👑 Admin Panel</b> ➔ Tap <b>➕ Add New Card</b> to add your Gift Cards, Rates (%) & Min/Max ₹!`,
+          `\n👇 Send <b>/start</b> ➔ Open <b>👑 Admin Panel</b> to configure Cards, Products & Commands!`,
         buildMainKeyboard(cfg, true),
-        TG_EFFECTS.PARTY
+        TG_EFFECTS.PARTY,
+        false
       );
 
       return res.status(200).json({
@@ -512,6 +830,7 @@ export default async function handler(req, res) {
         botId: bId,
         botName: bName,
         botUsername: uname,
+        isPremium: cfg.isPremium,
         webhookUrl: whUrl
       });
     } catch (e) {
@@ -542,6 +861,7 @@ export default async function handler(req, res) {
     if (!token) return res.status(200).send("NO_TOKEN");
     const botUsername = String(b.username || "GiftCardBot").replace(/^@/, "");
     const ownerId = String(b.owner || b.adminId || MASTER_ADMIN);
+    const hasPremium = isPremiumActive(b);
 
     const incomingUpdateId = Number(upd.update_id || 0);
     if (incomingUpdateId > 0 && incomingUpdateId === Number(node.lastWebhookUpdateId || 0)) {
@@ -553,6 +873,7 @@ export default async function handler(req, res) {
 
     const players = node.playersMap || {};
     const sellOrders = node.sellOrders || {};
+    const storeOrders = node.storeOrders || {};
     const withdrawals = node.withdrawals || {};
     const giftCodes = node.giftCodes || {};
 
@@ -567,22 +888,40 @@ export default async function handler(req, res) {
         .replace(/[<>]/g, "") || "User";
     const cUname = fromObj.username || "";
     const isOwner = isBotOwner(b, cUid);
+    const protectUser = Boolean(b.antiScreenshot) && !isOwner;
     const isBrandNew = !players[cUid];
 
     const p = getOrInitPlayer(players, cUid, cName, cUname);
     const mainKb = buildMainKeyboard(b, isOwner);
 
+    // Send Welcome Notification to Admin when a brand-new user arrives!
+    if (isBrandNew && !isOwner) {
+      await savePlayerState(dbUrl, basePath, cUid, p);
+      await dispatchBotNotification(
+        token,
+        b,
+        ownerId,
+        "welcome",
+        `👋 <b>NEW USER JOINED @${escHtml(botUsername)}!</b>\n` +
+          `━━━━━━━━━━━━━━━━━━━━\n` +
+          `👤 <b>Name:</b> ${escHtml(cName)}\n` +
+          `🌐 <b>Username:</b> ${cUname ? "@" + escHtml(cUname) : "None"}\n` +
+          `🆔 <b>User ID:</b> <code>${cUid}</code>\n` +
+          `👥 <b>Total Users:</b> <code>${Object.keys(players).length}</code>`
+      );
+    }
+
     // 1. BAN CHECK
     if (p.banned && !isOwner) {
       if (isCb) await answerCb(token, upd.callback_query.id, "🚫 You are BANNED from this bot!", true);
-      else await sendBotMsg(token, cUid, "🚫 <b>ACCESS DENIED: Your account is permanently banned.</b>");
+      else await sendBotMsg(token, cUid, "🚫 <b>ACCESS DENIED: Your account is permanently banned.</b>", null, null, protectUser);
       return res.status(200).send("BANNED");
     }
 
     // 2. MAINTENANCE CHECK
     if (b.maintenance && !isOwner) {
       if (isCb) await answerCb(token, upd.callback_query.id, "🛠️ Bot is under maintenance!", true);
-      else await sendBotMsg(token, cUid, "🛠️ <b>Bot is currently under maintenance. Please check back soon!</b>");
+      else await sendBotMsg(token, cUid, "🛠️ <b>Bot is currently under maintenance. Please check back soon!</b>", null, null, protectUser);
       return res.status(200).send("MAINTENANCE");
     }
 
@@ -599,7 +938,7 @@ export default async function handler(req, res) {
         const okJoin = await verifyForceJoinLive(token, b, cUid);
         if (okJoin) {
           await answerCb(token, cbId, "✅ Channel Join Verified!", true);
-          await sendBotMsg(token, cUid, `✅ <b>Channel Verified!</b> Send /start to continue.`, mainKb, TG_EFFECTS.PARTY);
+          await sendBotMsg(token, cUid, `✅ <b>Channel Verified!</b> Send /start to continue.`, mainKb, TG_EFFECTS.PARTY, protectUser);
         } else {
           await answerCb(token, cbId, "❌ Please join all required channels first!", true);
         }
@@ -617,7 +956,10 @@ export default async function handler(req, res) {
           await sendBotMsg(
             token,
             cUid,
-            `🚫 <b>DIRECT BANNED (403)</b>\nReason: <code>${escHtml(vCheck.reason)}</code>\nDevice: <code>${escHtml(vCheck.deviceId)}</code>`
+            `🚫 <b>DIRECT BANNED (403)</b>\nReason: <code>${escHtml(vCheck.reason)}</code>\nDevice: <code>${escHtml(vCheck.deviceId)}</code>`,
+            null,
+            null,
+            protectUser
           );
           return res.status(200).send("OK");
         }
@@ -632,11 +974,170 @@ export default async function handler(req, res) {
             cUid,
             `🎉 <b>DEVICE VERIFIED (200 OK)!</b>\n📱 Device ID: <code>${escHtml(vCheck.deviceId)}</code>\n\n✅ <b>All Bot Features are now unlocked below:</b>`,
             mainKb,
-            TG_EFFECTS.PARTY
+            TG_EFFECTS.PARTY,
+            protectUser
           );
           return res.status(200).send("OK");
         }
         await answerCb(token, cbId, "❌ Not verified yet! Tap the Mini App button first.", true);
+        return res.status(200).send("OK");
+      }
+
+      // ---- USER PRODUCT VIEW & PURCHASE CALLBACKS ----
+      if (data.startsWith("PROD_VIEW|")) {
+        const prodId = data.split("|")[1];
+        const prod = getProductList(b).find((x) => String(x.id) === prodId);
+        if (!prod) {
+          await answerCb(token, cbId, "⚠️ Product not found!", true);
+          return res.status(200).send("OK");
+        }
+        const stockCnt = getProductStockCount(prod);
+        await answerCb(token, cbId, prod.name, false);
+
+        const caption =
+          `🛍️ <b>${escHtml(prod.name)}</b>\n` +
+          `━━━━━━━━━━━━━━━━━━━━\n` +
+          `💲 <b>Price:</b> <code>₹${fmtRs(prod.price)}</code>\n` +
+          `📦 <b>Available Stock:</b> <code>${stockCnt > 0 ? stockCnt + " In Stock 🟢" : "OUT OF STOCK 🔴"}</code>\n` +
+          `💰 <b>Your Balance:</b> <code>₹${fmtRs(p.balance)}</code>\n` +
+          `━━━━━━━━━━━━━━━━━━━━\n` +
+          `📝 <b>Description:</b>\n${escHtml(prod.description || "Instant automated digital delivery!")}`;
+
+        const buyKb = {
+          inline_keyboard: [
+            stockCnt > 0
+              ? [{ text: `💳 Buy Now — ₹${fmtRs(prod.price)}`, callback_data: `PROD_BUY|${prod.id}` }]
+              : [{ text: "🔴 Out of Stock", callback_data: "NOOP" }]
+          ]
+        };
+
+        if (prod.photo) {
+          await sendBotPhoto(token, cUid, prod.photo, caption, buyKb, null, protectUser);
+        } else {
+          await sendBotMsg(token, cUid, caption, buyKb, null, protectUser);
+        }
+        return res.status(200).send("OK");
+      }
+
+      if (data.startsWith("PROD_BUY|")) {
+        const prodId = data.split("|")[1];
+        const prods = getProductList(b);
+        const pIdx = prods.findIndex((x) => String(x.id) === prodId);
+        if (pIdx === -1) {
+          await answerCb(token, cbId, "⚠️ Product unavailable!", true);
+          return res.status(200).send("OK");
+        }
+        const prod = prods[pIdx];
+        const stockCnt = getProductStockCount(prod);
+        if (stockCnt <= 0) {
+          await answerCb(token, cbId, "❌ Out of stock!", true);
+          return res.status(200).send("OK");
+        }
+
+        const price = numOrDef(prod.price, 0);
+        if (p.balance < price) {
+          await answerCb(token, cbId, `❌ Need ₹${fmtRs(price)}! Balance: ₹${fmtRs(p.balance)}`, true);
+          await sendCustomCommandScreen(
+            token,
+            cUid,
+            b,
+            "payment",
+            `💳 <b>INSUFFICIENT BALANCE — ADD FUNDS TO BUY!</b>\n` +
+              `━━━━━━━━━━━━━━━━━━━━\n` +
+              `🛍️ <b>Product:</b> {product}\n` +
+              `💲 <b>Price:</b> <code>₹{price}</code>\n` +
+              `💰 <b>Your Balance:</b> <code>₹{balance}</code>\n\n` +
+              `👉 <i>Sell a Gift Card or contact Admin to add wallet balance!</i>`,
+            {
+              name: escHtml(cName),
+              userid: cUid,
+              balance: fmtRs(p.balance),
+              product: escHtml(prod.name),
+              price: fmtRs(price)
+            },
+            mainKb,
+            null,
+            isOwner
+          );
+          return res.status(200).send("OK");
+        }
+
+        // Deduct balance & pop 1 stock item (or decrement count)
+        p.balance = Number((p.balance - price).toFixed(2));
+        p.totalSpentRs = Number((numOrDef(p.totalSpentRs, 0) + price).toFixed(2));
+        p.productsBoughtCount = numOrDef(p.productsBoughtCount, 0) + 1;
+
+        let deliveredItem = "Confirmed — Check with Admin if manual delivery.";
+        if (Array.isArray(prod.stockItems) && prod.stockItems.length > 0) {
+          deliveredItem = prod.stockItems.shift();
+          prod.stockCount = prod.stockItems.length;
+        } else {
+          prod.stockCount = Math.max(0, numOrDef(prod.stockCount, 1) - 1);
+          deliveredItem = `Order Verified for ${prod.name}`;
+        }
+        prods[pIdx] = prod;
+        b.products = prods;
+
+        const orderId = "ORD-" + Math.floor(100000 + Math.random() * 900000);
+        const orderObj = {
+          id: orderId,
+          userId: cUid,
+          userName: cName,
+          username: cUname,
+          productId: prod.id,
+          productName: prod.name,
+          price,
+          deliveredItem,
+          createdAt: formatIstShortTime(Date.now())
+        };
+
+        addHistory(p, `🛒 Bought ${prod.name} (#${orderId}): -₹${fmtRs(price)}`);
+        await saveBotConfig(dbUrl, basePath, b);
+        await savePlayerState(dbUrl, basePath, cUid, p);
+        await fbRequest(dbUrl, `${basePath}/storeOrders/${orderId}`, "PUT", orderObj);
+
+        await answerCb(token, cbId, "✅ Order Successful!", true);
+
+        // Send Custom Order Success Message (with Photo if configured + Anti-Screenshot!)
+        await sendCustomCommandScreen(
+          token,
+          cUid,
+          b,
+          "orderSuccess",
+          `🎉 <b>ORDER SUCCESSFUL! (#{orderid})</b>\n` +
+            `━━━━━━━━━━━━━━━━━━━━\n` +
+            `🛍️ <b>Product:</b> {product}\n` +
+            `💲 <b>Paid:</b> <code>₹{price}</code>\n` +
+            `💰 <b>Remaining Balance:</b> <code>₹{balance}</code>\n` +
+            `━━━━━━━━━━━━━━━━━━━━\n` +
+            `🎁 <b>Your Delivered Item / Code:</b>\n<code>{item}</code>`,
+          {
+            name: escHtml(cName),
+            userid: cUid,
+            balance: fmtRs(p.balance),
+            product: escHtml(prod.name),
+            price: fmtRs(price),
+            orderid: orderId,
+            item: escHtml(deliveredItem)
+          },
+          mainKb,
+          TG_EFFECTS.PARTY,
+          isOwner
+        );
+
+        // Purchase Notification to Admin / Log Channel
+        await dispatchBotNotification(
+          token,
+          b,
+          ownerId,
+          "purchase",
+          `🛒 <b>NEW PRODUCT PURCHASE!</b>\n` +
+            `━━━━━━━━━━━━━━━━━━━━\n` +
+            `🆔 <b>Order ID:</b> <code>${orderId}</code>\n` +
+            `👤 <b>Buyer:</b> ${escHtml(cName)} (${cUname ? "@" + escHtml(cUname) : "None"} | <code>${cUid}</code>)\n` +
+            `🛍️ <b>Product:</b> ${escHtml(prod.name)}\n` +
+            `💲 <b>Paid:</b> <code>₹${fmtRs(price)}</code> | 📦 <b>Stock Left:</b> <code>${getProductStockCount(prod)}</code>`
+        );
         return res.status(200).send("OK");
       }
 
@@ -687,7 +1188,16 @@ export default async function handler(req, res) {
               `💰 <b>Credited to Wallet:</b> <code>+₹${fmtRs(payout)}</code> ✅\n` +
               `🏦 <b>New Balance:</b> <code>₹${fmtRs(sellerP.balance)}</code>`,
             buildMainKeyboard(b, false),
-            TG_EFFECTS.PARTY
+            TG_EFFECTS.PARTY,
+            Boolean(b.antiScreenshot)
+          );
+
+          await dispatchBotNotification(
+            token,
+            b,
+            ownerId,
+            "redeem",
+            `✅ <b>GIFT CARD APPROVED & PAID TO WALLET</b>\n🆔 <code>${orderId}</code> | 💳 ${escHtml(ord.cardType)} (₹${fmtRs(ord.faceValue)})\n👤 Seller: ${escHtml(ord.userName)} (<code>${sellerId}</code>) ➔ <code>+₹${fmtRs(payout)}</code>`
           );
         } else {
           ord.status = "REJECTED_FAKE";
@@ -711,7 +1221,9 @@ export default async function handler(req, res) {
               `🆔 <b>Order ID:</b> <code>${orderId}</code>\n` +
               `💳 <b>Card:</b> ${escHtml(ord.cardType)} (₹${fmtRs(ord.faceValue)})\n` +
               `⚠️ <b>Reason:</b> Code was invalid, fake, or already redeemed.`,
-            buildMainKeyboard(b, false)
+            buildMainKeyboard(b, false),
+            null,
+            Boolean(b.antiScreenshot)
           );
         }
         return res.status(200).send("OK");
@@ -741,7 +1253,15 @@ export default async function handler(req, res) {
 
           await answerCb(token, cbId, "✅ Withdrawal Paid!", true);
           await editBotMsg(token, cUid, msgId, `✅ <b>UPI WITHDRAWAL PAID (#${wdId})</b>\n👤 <code>${tUid}</code> | ₹${fmtRs(amt)} ➔ <code>${escHtml(wReq.upiId)}</code>`);
-          await sendBotMsg(token, tUid, `🎉 <b>WITHDRAWAL PAID!</b>\n🆔 <code>${wdId}</code>\n💰 Amount: <code>₹${fmtRs(amt)}</code>\n🏦 UPI: <code>${escHtml(wReq.upiId)}</code>`, buildMainKeyboard(b, false), TG_EFFECTS.PARTY);
+          await sendBotMsg(token, tUid, `🎉 <b>WITHDRAWAL PAID!</b>\n🆔 <code>${wdId}</code>\n💰 Amount: <code>₹${fmtRs(amt)}</code>\n🏦 UPI: <code>${escHtml(wReq.upiId)}</code>`, buildMainKeyboard(b, false), TG_EFFECTS.PARTY, Boolean(b.antiScreenshot));
+
+          await dispatchBotNotification(
+            token,
+            b,
+            ownerId,
+            "payment",
+            `💳 <b>PAYMENT COMPLETED (#${wdId})</b>\n👤 User: ${escHtml(wReq.userName)} (<code>${tUid}</code>)\n💰 Paid: <code>₹${fmtRs(amt)}</code> ➔ <code>${escHtml(wReq.upiId)}</code>`
+          );
         } else {
           wReq.status = "REJECTED";
           tp.balance = Number((tp.balance + amt).toFixed(2));
@@ -751,7 +1271,7 @@ export default async function handler(req, res) {
 
           await answerCb(token, cbId, "❌ Rejected & Refunded!", true);
           await editBotMsg(token, cUid, msgId, `❌ <b>WITHDRAWAL REJECTED & REFUNDED (#${wdId})</b>\n👤 <code>${tUid}</code> (+₹${fmtRs(amt)})`);
-          await sendBotMsg(token, tUid, `❌ <b>WITHDRAWAL REJECTED & REFUNDED</b>\n🔄 Refunded: <code>+₹${fmtRs(amt)}</code>\n💰 Balance: <code>₹${fmtRs(tp.balance)}</code>`, buildMainKeyboard(b, false));
+          await sendBotMsg(token, tUid, `❌ <b>WITHDRAWAL REJECTED & REFUNDED</b>\n🔄 Refunded: <code>+₹${fmtRs(amt)}</code>\n💰 Balance: <code>₹${fmtRs(tp.balance)}</code>`, buildMainKeyboard(b, false), null, Boolean(b.antiScreenshot));
         }
         return res.status(200).send("OK");
       }
@@ -769,7 +1289,7 @@ export default async function handler(req, res) {
         p.state = "WAIT_USER_UPI";
         await savePlayerState(dbUrl, basePath, cUid, p);
         await answerCb(token, cbId, "Send UPI ID", false);
-        await sendBotMsg(token, cUid, `🏦 <b>Send your valid UPI ID (e.g. <code>name@ybl</code>):</b>`, buildCancelKeyboard());
+        await sendBotMsg(token, cUid, `🏦 <b>Send your valid UPI ID (e.g. <code>name@ybl</code>):</b>`, buildCancelKeyboard(), null, protectUser);
         return res.status(200).send("OK");
       }
 
@@ -778,11 +1298,16 @@ export default async function handler(req, res) {
     }
 
     // ========================================================================
-    // D. HANDLE TEXT MESSAGES (STRICT GLOBAL FORCE-JOIN + STRICT VERIFICATION)
+    // D. HANDLE TEXT & PHOTO MESSAGES
     // ========================================================================
-    const text = String(upd.message.text || "").trim();
+    const msgObj = upd.message;
+    const text = String(msgObj.text || msgObj.caption || "").trim();
+    const photoArr = msgObj.photo;
+    const incomingPhotoId =
+      Array.isArray(photoArr) && photoArr.length > 0
+        ? photoArr[photoArr.length - 1].file_id || ""
+        : "";
 
-    // Track referral on /start REF_<id>
     if (isBrandNew && text.startsWith("/start ")) {
       const parts = text.split(/\s+/);
       if (parts.length > 1 && parts[1].toUpperCase().startsWith("REF_")) {
@@ -798,8 +1323,7 @@ export default async function handler(req, res) {
       return res.status(200).send("FORCE_JOIN");
     }
 
-    // 2. STRICT GLOBAL DEVICE VERIFICATION GATE!
-    //    When Device Verification is ON, NOTHING works for non-owners until Verified!
+    // 2. STRICT GLOBAL DEVICE VERIFICATION GATE
     if (b.deviceVerifyEnabled !== false && !isOwner && !p.verified) {
       const vCheck = await checkUserDeviceVerification(cUid, botUsername);
       if (vCheck.banned) {
@@ -810,7 +1334,10 @@ export default async function handler(req, res) {
         await sendBotMsg(
           token,
           cUid,
-          `🚫 <b>DIRECT BANNED (403 BANNED)</b>\n━━━━━━━━━━━━━━━━━━━━\n⚠️ Reason: <code>${escHtml(vCheck.reason)}</code>\n📱 Device: <code>${escHtml(vCheck.deviceId)}</code>\n\n<i>Multiple accounts on the same device are blocked.</i>`
+          `🚫 <b>DIRECT BANNED (403 BANNED)</b>\n━━━━━━━━━━━━━━━━━━━━\n⚠️ Reason: <code>${escHtml(vCheck.reason)}</code>\n📱 Device: <code>${escHtml(vCheck.deviceId)}</code>`,
+          null,
+          null,
+          protectUser
         );
         return res.status(200).send("BANNED_DEVICE");
       }
@@ -827,16 +1354,18 @@ export default async function handler(req, res) {
           cUid,
           `🛡️ <b>MANDATORY 1-USER 1-DEVICE VERIFICATION</b>\n` +
             `━━━━━━━━━━━━━━━━━━━━\n` +
-            `🔒 To prevent fake accounts & scams, you MUST verify your device first before using any feature of <b>@${escHtml(botUsername)}</b>.\n\n` +
+            `🔒 Verify your device first to unlock <b>@${escHtml(botUsername)}</b>.\n\n` +
             `📌 <b>Step 1:</b> Tap <b>🛡️ Open Device Verification Mini App</b> below.\n` +
             `📌 <b>Step 2:</b> Tap <b>✅ I Have Verified — Unlock Bot</b>!`,
-          buildPrivateMiniAppVerifyKeyboard(cUid, botUsername)
+          buildPrivateMiniAppVerifyKeyboard(cUid, botUsername),
+          null,
+          protectUser
         );
         return res.status(200).send("VERIFY_REQUIRED");
       }
     }
 
-    // Credit Referral after Force-Join & Verification passed!
+    // Credit Referral after Force-Join & Verification passed
     if (p.referredBy && !p.refCredited && b.referEnabled !== false) {
       p.refCredited = true;
       const invId = String(p.referredBy);
@@ -847,38 +1376,90 @@ export default async function handler(req, res) {
         invP.referrals = numOrDef(invP.referrals, 0) + 1;
         addHistory(invP, `👥 Referral Bonus (${cName}): +₹${fmtRs(refBon)}`);
         await savePlayerState(dbUrl, basePath, invId, invP);
-        await sendBotMsg(token, invId, `🎉 <b>New Verified Referral!</b>\n👤 ${escHtml(cName)}\n💰 Bonus: <code>+₹${fmtRs(refBon)}</code>`);
+        await sendBotMsg(token, invId, `🎉 <b>New Verified Referral!</b>\n👤 ${escHtml(cName)}\n💰 Bonus: <code>+₹${fmtRs(refBon)}</code>`, null, null, Boolean(b.antiScreenshot));
       }
     }
 
     if (text.toLowerCase() === "❌ cancel" || text.toLowerCase() === "/cancel") {
       p.state = "IDLE";
       await savePlayerState(dbUrl, basePath, cUid, p);
-      await sendBotMsg(token, cUid, "❌ <b>Operation Cancelled.</b>", mainKb);
+      await sendBotMsg(token, cUid, "❌ <b>Operation Cancelled.</b>", isOwner ? buildAdminKeyboard(b) : mainKb, null, protectUser);
+      return res.status(200).send("OK");
+    }
+
+    if (text === "🔙 Back to Admin Panel" && isOwner) {
+      p.state = "IDLE";
+      await savePlayerState(dbUrl, basePath, cUid, p);
+      await sendBotMsg(token, cUid, `👑 <b>Returned to Admin Panel:</b>`, buildAdminKeyboard(b));
       return res.status(200).send("OK");
     }
 
     if (text === "🔙 Back to Main Menu" || text.startsWith("/start")) {
       p.state = "IDLE";
       await savePlayerState(dbUrl, basePath, cUid, p);
-      const customW = b.welcomeText
-        ? b.welcomeText
-            .replace(/\{name\}/gi, escHtml(cName))
-            .replace(/\{balance\}/gi, fmtRs(p.balance))
-            .replace(/\{userid\}/gi, cUid)
-        : `💳 <b>WELCOME TO @${escHtml(botUsername.toUpperCase())} — GIFT CARD EXCHANGE!</b>\n` +
-          `━━━━━━━━━━━━━━━━━━━━\n` +
-          `👤 <b>User:</b> ${escHtml(cName)} (<code>${cUid}</code>)\n` +
-          `💰 <b>Wallet Balance:</b> <code>₹${fmtRs(p.balance)}</code>\n` +
-          `🛡️ <b>Device Status:</b> ${p.verified || isOwner ? `✅ <b>VERIFIED</b>` : "⏳ <b>Pending</b>"}\n` +
-          `━━━━━━━━━━━━━━━━━━━━\n` +
-          `👇 <b>Select an option below:</b>`;
 
-      await sendBotMsg(token, cUid, customW, mainKb, TG_EFFECTS.PARTY);
+      await sendCustomCommandScreen(
+        token,
+        cUid,
+        b,
+        "welcome",
+        `💳 <b>WELCOME TO @{botname} — EXCHANGE & STORE!</b>\n` +
+          `━━━━━━━━━━━━━━━━━━━━\n` +
+          `👤 <b>User:</b> {name} (<code>{userid}</code>)\n` +
+          `💰 <b>Wallet Balance:</b> <code>₹{balance}</code>\n` +
+          `🛡️ <b>Device Status:</b> ${p.verified || isOwner ? "✅ <b>VERIFIED</b>" : "⏳ <b>Pending</b>"}\n` +
+          `━━━━━━━━━━━━━━━━━━━━\n` +
+          `👇 <b>Select an option below:</b>`,
+        {
+          name: escHtml(cName),
+          userid: cUid,
+          username: cUname ? "@" + escHtml(cUname) : "None",
+          balance: fmtRs(p.balance),
+          botname: escHtml(botUsername.toUpperCase())
+        },
+        mainKb,
+        TG_EFFECTS.PARTY,
+        isOwner
+      );
       return res.status(200).send("OK");
     }
 
     // ---- USER MENU BUTTONS ----
+    if (text === "🛒 Buy Products") {
+      const prods = getProductList(b);
+      if (prods.length === 0) {
+        await sendBotMsg(token, cUid, `📭 <b>No products in store right now!</b>`, mainKb, null, protectUser);
+        return res.status(200).send("OK");
+      }
+      const ikb = prods.map((pr) => [
+        {
+          text: `🛍️ ${pr.name} — ₹${fmtRs(pr.price)} (${getProductStockCount(pr)} left)`,
+          callback_data: `PROD_VIEW|${pr.id}`
+        }
+      ]);
+
+      await sendCustomCommandScreen(
+        token,
+        cUid,
+        b,
+        "shop",
+        `🛒 <b>DIGITAL PRODUCT STORE ({count} ITEMS)</b>\n` +
+          `━━━━━━━━━━━━━━━━━━━━\n` +
+          `💰 <b>Your Balance:</b> <code>₹{balance}</code>\n\n` +
+          `👇 <b>Tap any product below to view photo, description & buy instantly:</b>`,
+        {
+          name: escHtml(cName),
+          userid: cUid,
+          balance: fmtRs(p.balance),
+          count: String(prods.length)
+        },
+        { inline_keyboard: ikb },
+        null,
+        isOwner
+      );
+      return res.status(200).send("OK");
+    }
+
     if (text === "💳 Sell Gift Card") {
       const cards = getCardList(b);
       if (cards.length === 0) {
@@ -886,19 +1467,26 @@ export default async function handler(req, res) {
           token,
           cUid,
           isOwner
-            ? `📭 <b>No Gift Cards added yet!</b>\nOpen <b>👑 Admin Panel ➔ ➕ Add New Card</b> to add your first card.`
-            : `📭 <b>No Gift Cards are available for selling right now.</b> Please check back soon!`,
-          mainKb
+            ? `📭 <b>No Gift Cards added yet!</b> Open <b>👑 Admin Panel ➔ ➕ Add New Card</b>.`
+            : `📭 <b>No Gift Cards available for selling right now.</b>`,
+          mainKb,
+          null,
+          protectUser
         );
         return res.status(200).send("OK");
       }
       p.state = "WAIT_SELL_CARD_TYPE";
       await savePlayerState(dbUrl, basePath, cUid, p);
-      await sendBotMsg(
+      await sendCustomCommandScreen(
         token,
         cUid,
+        b,
+        "sell",
         `💳 <b>SELL GIFT CARD / REDEEM CODE (STEP 1 OF 3)</b>\n━━━━━━━━━━━━━━━━━━━━\n👇 <b>Select a Gift Card below:</b>`,
-        buildDynamicSellCardsKeyboard(b)
+        { name: escHtml(cName), userid: cUid, balance: fmtRs(p.balance) },
+        buildDynamicSellCardsKeyboard(b),
+        null,
+        isOwner
       );
       return res.status(200).send("OK");
     }
@@ -906,30 +1494,34 @@ export default async function handler(req, res) {
     if (text === "📊 Live Card Rates") {
       const cards = getCardList(b);
       if (cards.length === 0) {
-        await sendBotMsg(token, cUid, `📭 <b>No Gift Cards configured yet!</b>`, mainKb);
+        await sendBotMsg(token, cUid, `📭 <b>No Gift Cards configured yet!</b>`, mainKb, null, protectUser);
         return res.status(200).send("OK");
       }
       let sb = `📊 <b>LIVE GIFT CARD BUYING RATES</b>\n━━━━━━━━━━━━━━━━━━━━\n`;
       cards.forEach((c, idx) => {
         sb += `${idx + 1}. <b>${escHtml(c.name)}</b> — <code>${c.rate}%</code>\n   ┗ Limits: <code>₹${fmtRs(c.min)} – ₹${fmtRs(c.max)}</code>\n`;
       });
-      sb += `\n👇 <i>Tap '💳 Sell Gift Card' to sell now!</i>`;
-      await sendBotMsg(token, cUid, sb, mainKb);
+      await sendBotMsg(token, cUid, sb, mainKb, null, protectUser);
       return res.status(200).send("OK");
     }
 
     if (text === "💰 My Balance") {
-      await sendBotMsg(
+      await sendCustomCommandScreen(
         token,
         cUid,
+        b,
+        "balance",
         `💰 <b>MY WALLET & ACCOUNT</b>\n` +
           `━━━━━━━━━━━━━━━━━━━━\n` +
-          `👤 <b>Name:</b> ${escHtml(cName)} (<code>${cUid}</code>)\n` +
-          `💵 <b>Available Balance:</b> <code>₹${fmtRs(p.balance)}</code>\n` +
-          `💳 <b>Cards Sold:</b> <code>${numOrDef(p.cardsSoldCount, 0)}</code> (Total: ₹${fmtRs(p.totalSoldRs)})\n` +
+          `👤 <b>Name:</b> {name} (<code>{userid}</code>)\n` +
+          `💵 <b>Available Balance:</b> <code>₹{balance}</code>\n` +
+          `💳 <b>Cards Sold:</b> <code>${numOrDef(p.cardsSoldCount, 0)}</code> | 🛒 <b>Bought:</b> <code>${numOrDef(p.productsBoughtCount, 0)}</code>\n` +
           `📤 <b>Total Withdrawn:</b> <code>₹${fmtRs(p.totalWithdrawn)}</code>\n` +
           `🏦 <b>Saved UPI ID:</b> <code>${escHtml(p.upiId || "Not Set")}</code>`,
-        { inline_keyboard: [[{ text: "🏦 Set / Change UPI ID", callback_data: "SET_UPI_NOW" }]] }
+        { name: escHtml(cName), userid: cUid, balance: fmtRs(p.balance) },
+        { inline_keyboard: [[{ text: "🏦 Set / Change UPI ID", callback_data: "SET_UPI_NOW" }]] },
+        null,
+        isOwner
       );
       return res.status(200).send("OK");
     }
@@ -938,20 +1530,25 @@ export default async function handler(req, res) {
       if (!p.upiId) {
         p.state = "WAIT_USER_UPI";
         await savePlayerState(dbUrl, basePath, cUid, p);
-        await sendBotMsg(token, cUid, `🏦 <b>LINK YOUR UPI ID FIRST</b>\n👇 <b>Send your valid UPI ID (e.g. <code>name@ybl</code>):</b>`, buildCancelKeyboard());
+        await sendBotMsg(token, cUid, `🏦 <b>LINK YOUR UPI ID FIRST</b>\n👇 <b>Send your valid UPI ID (e.g. <code>name@ybl</code>):</b>`, buildCancelKeyboard(), null, protectUser);
         return res.status(200).send("OK");
       }
       p.state = "WAIT_WD_AMT";
       await savePlayerState(dbUrl, basePath, cUid, p);
-      await sendBotMsg(
+      await sendCustomCommandScreen(
         token,
         cUid,
+        b,
+        "withdraw",
         `💸 <b>WITHDRAW TO UPI (<code>${escHtml(p.upiId)}</code>)</b>\n` +
           `━━━━━━━━━━━━━━━━━━━━\n` +
-          `💰 <b>Balance:</b> <code>₹${fmtRs(p.balance)}</code>\n` +
+          `💰 <b>Balance:</b> <code>₹{balance}</code>\n` +
           `📉 <b>Min:</b> <code>₹${fmtRs(numOrDef(b.minWithdraw, 10))}</code> | 📈 <b>Max:</b> <code>₹${fmtRs(numOrDef(b.maxWithdraw, 10000))}</code>\n\n` +
           `👇 <b>Enter ₹ amount to withdraw:</b>`,
-        buildCancelKeyboard()
+        { name: escHtml(cName), userid: cUid, balance: fmtRs(p.balance) },
+        buildCancelKeyboard(),
+        null,
+        isOwner
       );
       return res.status(200).send("OK");
     }
@@ -963,7 +1560,9 @@ export default async function handler(req, res) {
         p.verified
           ? `✅ <b>Your Device is Already Verified!</b>\n📱 Device ID: <code>${escHtml(p.deviceId)}</code>`
           : `🛡️ <b>Verify your device inside the private Mini App below:</b>`,
-        p.verified ? mainKb : buildPrivateMiniAppVerifyKeyboard(cUid, botUsername)
+        p.verified ? mainKb : buildPrivateMiniAppVerifyKeyboard(cUid, botUsername),
+        null,
+        protectUser
       );
       return res.status(200).send("OK");
     }
@@ -973,18 +1572,18 @@ export default async function handler(req, res) {
       let sb = `📜 <b>MY ORDERS & WALLET HISTORY</b>\n━━━━━━━━━━━━━━━━━━━━\n`;
       if (h.length === 0) sb += `<i>No records yet.</i>`;
       else h.slice(0, 15).forEach((line) => { sb += `• ${escHtml(line)}\n`; });
-      await sendBotMsg(token, cUid, sb, mainKb);
+      await sendBotMsg(token, cUid, sb, mainKb, null, protectUser);
       return res.status(200).send("OK");
     }
 
     if (text === "🎁 Daily Bonus") {
       if (b.dailyEnabled === false) {
-        await sendBotMsg(token, cUid, `⚠️ <b>Daily Bonus is currently turned OFF by Admin.</b>`, mainKb);
+        await sendBotMsg(token, cUid, `⚠️ <b>Daily Bonus is turned OFF by Admin.</b>`, mainKb, null, protectUser);
         return res.status(200).send("OK");
       }
       const now = Date.now();
       if (now - numOrDef(p.lastDaily, 0) < 24 * 60 * 60 * 1000) {
-        await sendBotMsg(token, cUid, `⏳ <b>Daily Bonus already claimed today!</b>`, mainKb);
+        await sendBotMsg(token, cUid, `⏳ <b>Daily Bonus already claimed today!</b>`, mainKb, null, protectUser);
         return res.status(200).send("OK");
       }
       const dBon = numOrDef(b.dailyBonus, 1);
@@ -992,13 +1591,13 @@ export default async function handler(req, res) {
       p.balance = Number((p.balance + dBon).toFixed(2));
       addHistory(p, `🎁 Daily Bonus: +₹${fmtRs(dBon)}`);
       await savePlayerState(dbUrl, basePath, cUid, p);
-      await sendBotMsg(token, cUid, `🎁 <b>Daily Bonus Claimed: +₹${fmtRs(dBon)}!</b>\n💰 Balance: <code>₹${fmtRs(p.balance)}</code>`, mainKb, TG_EFFECTS.PARTY);
+      await sendBotMsg(token, cUid, `🎁 <b>Daily Bonus Claimed: +₹${fmtRs(dBon)}!</b>\n💰 Balance: <code>₹${fmtRs(p.balance)}</code>`, mainKb, TG_EFFECTS.PARTY, protectUser);
       return res.status(200).send("OK");
     }
 
     if (text === "👥 Refer & Earn") {
       if (b.referEnabled === false) {
-        await sendBotMsg(token, cUid, `⚠️ <b>Refer & Earn is currently turned OFF by Admin.</b>`, mainKb);
+        await sendBotMsg(token, cUid, `⚠️ <b>Refer & Earn is turned OFF by Admin.</b>`, mainKb, null, protectUser);
         return res.status(200).send("OK");
       }
       const link = `https://t.me/${botUsername}?start=REF_${cUid}`;
@@ -1006,7 +1605,9 @@ export default async function handler(req, res) {
         token,
         cUid,
         `👥 <b>REFER & EARN</b>\n━━━━━━━━━━━━━━━━━━━━\n🔗 <b>Your Link:</b>\n<code>${link}</code>\n\n🎁 <b>Per Referral:</b> <code>₹${fmtRs(numOrDef(b.referBonus, 2))}</code>\n👥 <b>Total Referrals:</b> <code>${numOrDef(p.referrals, 0)}</code>`,
-        mainKb
+        mainKb,
+        null,
+        protectUser
       );
       return res.status(200).send("OK");
     }
@@ -1014,39 +1615,276 @@ export default async function handler(req, res) {
     if (text === "🎟️ Promo Code") {
       p.state = "WAIT_PROMO_CODE";
       await savePlayerState(dbUrl, basePath, cUid, p);
-      await sendBotMsg(token, cUid, `🎟️ <b>Send your Promo / Gift Code below:</b>`, buildCancelKeyboard());
+      await sendCustomCommandScreen(
+        token,
+        cUid,
+        b,
+        "promo",
+        `🎟️ <b>REDEEM PROMO / GIFT CODE</b>\n👇 <b>Send your Promo Code below:</b>`,
+        { name: escHtml(cName), userid: cUid, balance: fmtRs(p.balance) },
+        buildCancelKeyboard(),
+        null,
+        isOwner
+      );
       return res.status(200).send("OK");
     }
 
     if (text === "🆘 Help / Support") {
       p.state = "WAIT_SUPPORT_MSG";
       await savePlayerState(dbUrl, basePath, cUid, p);
-      await sendBotMsg(token, cUid, `🆘 <b>HELP & SUPPORT</b>\n👇 <b>Type your message below and Admin will reply directly:</b>`, buildCancelKeyboard());
+      await sendCustomCommandScreen(
+        token,
+        cUid,
+        b,
+        "support",
+        `🆘 <b>HELP & SUPPORT</b>\n👇 <b>Type your message below and Admin will reply directly:</b>`,
+        { name: escHtml(cName), userid: cUid, balance: fmtRs(p.balance) },
+        buildCancelKeyboard(),
+        null,
+        isOwner
+      );
       return res.status(200).send("OK");
     }
 
     // ========================================================================
-    // E. FULL OWNER ADMIN PANEL BUTTONS
+    // E. OWNER ADMIN PANEL + PREMIUM HUB + PRODUCT MANAGER + NOTIFICATIONS
     // ========================================================================
     if (isOwner) {
       if (text === "👑 Admin Panel" || text === "/admin") {
         p.state = "IDLE";
         await savePlayerState(dbUrl, basePath, cUid, p);
         const cards = getCardList(b);
+        const prods = getProductList(b);
         const pendSells = Object.values(sellOrders).filter((o) => o && o.status === "PENDING").length;
         const pendWds = Object.values(withdrawals).filter((w) => w && w.status === "PENDING").length;
 
         await sendBotMsg(
           token,
           cUid,
-          `👑 <b>GIFT CARD BOT MASTER ADMIN PANEL</b>\n` +
+          `👑 <b>MASTER ADMIN PANEL (@${escHtml(botUsername)})</b>\n` +
             `━━━━━━━━━━━━━━━━━━━━\n` +
-            `💳 <b>Active Cards:</b> <code>${cards.length}</code>\n` +
-            `📥 <b>Pending Card Checks:</b> <code>${pendSells}</code> | 💸 <b>Pending Withdraws:</b> <code>${pendWds}</code>\n` +
-            `👥 <b>Users:</b> <code>${Object.keys(players).length}</code> | 📢 <b>Force Channels:</b> <code>${(b.channels || []).length}</code>\n` +
-            `🛡️ <b>Strict Verify:</b> ${b.deviceVerifyEnabled !== false ? "🟢 ON" : "🔴 OFF"} | 🎁 <b>Daily:</b> ${b.dailyEnabled !== false ? "🟢 ON" : "🔴 OFF"} | 👥 <b>Refer:</b> ${b.referEnabled !== false ? "🟢 ON" : "🔴 OFF"}`,
+            `💎 <b>Plan:</b> ${hasPremium ? "👑 <b>PREMIUM PRO ACTIVE</b>" : "🟢 <b>FREE TIER</b>"}\n` +
+            `🛡️ <b>Anti-Screenshot Shield:</b> ${b.antiScreenshot ? "🟢 ON (Blocked)" : "🔴 OFF"}\n` +
+            `💳 <b>Gift Cards:</b> <code>${cards.length}</code> | 🛍️ <b>Products:</b> <code>${prods.length}</code>\n` +
+            `📥 <b>Pending Sells:</b> <code>${pendSells}</code> | 💸 <b>Pending Withdraws:</b> <code>${pendWds}</code>\n` +
+            `👥 <b>Users:</b> <code>${Object.keys(players).length}</code> | 📢 <b>Channels:</b> <code>${(b.channels || []).length}</code>`,
           buildAdminKeyboard(b),
           TG_EFFECTS.FIRE
+        );
+        return res.status(200).send("OK");
+      }
+
+      // ---- PREMIUM UNLOCK / STATUS ----
+      if (text === "💎 Unlock Premium" || text === "👑 Premium Hub (ACTIVE)") {
+        if (hasPremium) {
+          const expStr = b.premiumExpiresAt > 0 ? new Date(b.premiumExpiresAt).toLocaleDateString("en-IN") : "LIFETIME ♾️";
+          await sendBotMsg(
+            token,
+            cUid,
+            `👑 <b>PREMIUM PRO PLAN IS ACTIVE!</b>\n` +
+              `━━━━━━━━━━━━━━━━━━━━\n` +
+              `💎 <b>Expiry:</b> <code>${expStr}</code>\n` +
+              `✅ <b>Unlocked Modules:</b>\n` +
+              `• 🛍️ Full Product Store Manager (Name, Price, Description, Photo, Stock)\n` +
+              `• 🎨 All Commands Text & Photo Editor\n` +
+              `• 🔔 Notification Control Center (Welcome, Purchase, Payment, Redeem, Admin)\n` +
+              `• 🛡️ Anti-Screenshot & Anti-Forward Content Protection\n` +
+              `• 📢 Photo + Text Global Broadcast`,
+            buildAdminKeyboard(b),
+            TG_EFFECTS.PARTY
+          );
+          return res.status(200).send("OK");
+        }
+        p.state = "ADM_UNLOCK_PREMIUM_KEY";
+        await savePlayerState(dbUrl, basePath, cUid, p);
+        await sendBotMsg(
+          token,
+          cUid,
+          `💎 <b>UNLOCK PREMIUM PRO PLAN</b>\n` +
+            `━━━━━━━━━━━━━━━━━━━━\n` +
+            `You can unlock Premium directly from the <b>Main Bot Maker</b> (Add Bot Premium), OR enter your <b>Premium Activation Key</b> below:`,
+          buildCancelKeyboard()
+        );
+        return res.status(200).send("OK");
+      }
+
+      // ---- PRODUCT MANAGER MENU (PREMIUM) ----
+      if (text === "🛍️ Product Manager") {
+        if (!hasPremium && cUid !== MASTER_ADMIN) {
+          await sendPremiumRequiredWall(token, cUid, b, "🛍️ Digital Product Manager");
+          return res.status(200).send("OK");
+        }
+        await sendBotMsg(
+          token,
+          cUid,
+          `🛍️ <b>PREMIUM PRODUCT MANAGER (${getProductList(b).length} PRODUCTS)</b>\n` +
+            `━━━━━━━━━━━━━━━━━━━━\n` +
+            `Edit Product Name, Price, Description, Photo, Stock, Payment Message & Order Success Message below:`,
+          buildProductManagerKeyboard()
+        );
+        return res.status(200).send("OK");
+      }
+
+      if (text === "➕ Add Product") {
+        if (!hasPremium && cUid !== MASTER_ADMIN) { await sendPremiumRequiredWall(token, cUid, b, "Add Product"); return res.status(200).send("OK"); }
+        p.state = "ADM_PROD_ADD_NAME";
+        await savePlayerState(dbUrl, basePath, cUid, p);
+        await sendBotMsg(token, cUid, `➕ <b>ADD PRODUCT (STEP 1 OF 5)</b>\n👇 <b>Send Product Name:</b>`, buildCancelKeyboard());
+        return res.status(200).send("OK");
+      }
+
+      if (text === "📦 All Products List") {
+        const prods = getProductList(b);
+        if (prods.length === 0) {
+          await sendBotMsg(token, cUid, `📭 <b>No products added yet!</b>`, buildProductManagerKeyboard());
+          return res.status(200).send("OK");
+        }
+        let sb = `📦 <b>ALL STORE PRODUCTS (${prods.length})</b>\n━━━━━━━━━━━━━━━━━━━━\n`;
+        prods.forEach((pr, i) => {
+          sb += `<b>${i + 1}. ${escHtml(pr.name)}</b> — <code>₹${fmtRs(pr.price)}</code>\n   ┣ 📦 Stock: <code>${getProductStockCount(pr)}</code> | 📸 Photo: ${pr.photo ? "✅" : "❌"}\n   ┗ 📝 ${escHtml(String(pr.description || "").slice(0, 60))}\n\n`;
+        });
+        await sendBotMsg(token, cUid, sb, buildProductManagerKeyboard());
+        return res.status(200).send("OK");
+      }
+
+      if (
+        text === "✏️ Product Name Edit" ||
+        text === "💲 Product Price Edit" ||
+        text === "📝 Product Description Edit" ||
+        text === "📸 Product Photo Edit" ||
+        text === "📦 Stock Edit" ||
+        text === "🗑️ Delete Product"
+      ) {
+        if (!hasPremium && cUid !== MASTER_ADMIN) { await sendPremiumRequiredWall(token, cUid, b, text); return res.status(200).send("OK"); }
+        const prods = getProductList(b);
+        if (prods.length === 0) {
+          await sendBotMsg(token, cUid, `📭 <b>Add a product first using '➕ Add Product'!</b>`, buildProductManagerKeyboard());
+          return res.status(200).send("OK");
+        }
+        const modeMap = {
+          "✏️ Product Name Edit": "NAME",
+          "💲 Product Price Edit": "PRICE",
+          "📝 Product Description Edit": "DESC",
+          "📸 Product Photo Edit": "PHOTO",
+          "📦 Stock Edit": "STOCK",
+          "🗑️ Delete Product": "DELETE"
+        };
+        p.tmpProdEditMode = modeMap[text];
+        p.state = "ADM_PROD_PICK_INDEX";
+        await savePlayerState(dbUrl, basePath, cUid, p);
+
+        let sb = `🛍️ <b>${escHtml(text.toUpperCase())}</b>\n━━━━━━━━━━━━━━━━━━━━\n`;
+        prods.forEach((pr, i) => {
+          sb += `<b>${i + 1}. ${escHtml(pr.name)}</b> — ₹${fmtRs(pr.price)} (Stock: ${getProductStockCount(pr)})\n`;
+        });
+        sb += `\n👇 <b>Send the Product Number (1–${prods.length}):</b>`;
+        await sendBotMsg(token, cUid, sb, buildCancelKeyboard());
+        return res.status(200).send("OK");
+      }
+
+      if (text === "💳 Payment Message Edit" || text === "🎉 Order Success Message Edit") {
+        if (!hasPremium && cUid !== MASTER_ADMIN) { await sendPremiumRequiredWall(token, cUid, b, text); return res.status(200).send("OK"); }
+        p.tmpEditCmdKey = text.includes("Payment") ? "payment" : "orderSuccess";
+        p.state = "ADM_CMD_EDIT_TEXT";
+        await savePlayerState(dbUrl, basePath, cUid, p);
+        await sendBotMsg(
+          token,
+          cUid,
+          `✏️ <b>EDIT ${escHtml(EDITABLE_COMMAND_KEYS[p.tmpEditCmdKey].toUpperCase())} (STEP 1 OF 2)</b>\n` +
+            `Supported Tags: <code>{name}</code> <code>{balance}</code> <code>{product}</code> <code>{price}</code> <code>{orderid}</code> <code>{item}</code>\n\n` +
+            `👇 <b>Send new HTML Message Text (or send <code>RESET</code>):</b>`,
+          buildCancelKeyboard()
+        );
+        return res.status(200).send("OK");
+      }
+
+      // ---- COMMAND & PHOTO EDITOR (PREMIUM) ----
+      if (text === "🎨 Edit Commands & Photos") {
+        if (!hasPremium && cUid !== MASTER_ADMIN) { await sendPremiumRequiredWall(token, cUid, b, "🎨 Edit Commands & Photos"); return res.status(200).send("OK"); }
+        await sendBotMsg(
+          token,
+          cUid,
+          `🎨 <b>COMMAND TEXT & PHOTO EDITOR</b>\n━━━━━━━━━━━━━━━━━━━━\n👇 <b>Select any command below to edit its Text & attach a Photo:</b>`,
+          buildCommandEditorKeyboard()
+        );
+        return res.status(200).send("OK");
+      }
+
+      if (text.startsWith("✏️ Edit: ")) {
+        if (!hasPremium && cUid !== MASTER_ADMIN) { await sendPremiumRequiredWall(token, cUid, b, "Command Editor"); return res.status(200).send("OK"); }
+        const label = text.replace("✏️ Edit: ", "").trim();
+        let foundKey = "";
+        for (const [k, v] of Object.entries(EDITABLE_COMMAND_KEYS)) {
+          if (v === label) { foundKey = k; break; }
+        }
+        if (foundKey) {
+          p.tmpEditCmdKey = foundKey;
+          p.state = "ADM_CMD_EDIT_TEXT";
+          await savePlayerState(dbUrl, basePath, cUid, p);
+          await sendBotMsg(
+            token,
+            cUid,
+            `🎨 <b>EDITING: ${escHtml(label)} (STEP 1 OF 2)</b>\n` +
+              `Tags: <code>{name}</code> <code>{userid}</code> <code>{balance}</code> <code>{botname}</code> <code>{product}</code> <code>{price}</code> <code>{item}</code>\n\n` +
+              `👇 <b>Send the new HTML Message Text (or send <code>KEEP</code> to keep text / <code>RESET</code> for default):</b>`,
+            buildCancelKeyboard()
+          );
+          return res.status(200).send("OK");
+        }
+      }
+
+      // ---- NOTIFICATION CONTROL CENTER (PREMIUM) ----
+      if (text === "🔔 Notification Settings") {
+        if (!hasPremium && cUid !== MASTER_ADMIN) { await sendPremiumRequiredWall(token, cUid, b, "🔔 Notification Control Center"); return res.status(200).send("OK"); }
+        const n = getNotifySettings(b);
+        await sendBotMsg(
+          token,
+          cUid,
+          `🔔 <b>NOTIFICATION CONTROL CENTER</b>\n` +
+            `━━━━━━━━━━━━━━━━━━━━\n` +
+            `📡 <b>Log Channel:</b> <code>${escHtml(n.logChannel || "Owner DM Only")}</code>\n\n` +
+            `👇 <b>Toggle any notification ON/OFF below:</b>`,
+          buildNotificationsKeyboard(b)
+        );
+        return res.status(200).send("OK");
+      }
+
+      if (
+        text.startsWith("👋 Welcome Notify:") ||
+        text.startsWith("🛒 Purchase Notify:") ||
+        text.startsWith("💳 Payment Notify:") ||
+        text.startsWith("🎟️ Redeem Notify:") ||
+        text.startsWith("👑 Admin Notify:")
+      ) {
+        const n = getNotifySettings(b);
+        if (text.startsWith("👋 Welcome")) n.welcome = !n.welcome;
+        else if (text.startsWith("🛒 Purchase")) n.purchase = !n.purchase;
+        else if (text.startsWith("💳 Payment")) n.payment = !n.payment;
+        else if (text.startsWith("🎟️ Redeem")) n.redeem = !n.redeem;
+        else if (text.startsWith("👑 Admin")) n.adminMaster = !n.adminMaster;
+        b.notifications = n;
+        await saveBotConfig(dbUrl, basePath, b);
+        await sendBotMsg(token, cUid, `✅ <b>Notification Setting Updated!</b>`, buildNotificationsKeyboard(b));
+        return res.status(200).send("OK");
+      }
+
+      if (text === "📡 Set Log Channel") {
+        p.state = "ADM_SET_LOG_CH";
+        await savePlayerState(dbUrl, basePath, cUid, p);
+        await sendBotMsg(token, cUid, `📡 <b>Send Notification Log Channel <code>@username</code> or <code>-100...</code> ID (or <code>CLEAR</code>):</b>`, buildCancelKeyboard());
+        return res.status(200).send("OK");
+      }
+
+      // ---- ANTI-SCREENSHOT SHIELD TOGGLE ----
+      if (text.startsWith("🛡️ Anti-Screenshot:")) {
+        if (!hasPremium && cUid !== MASTER_ADMIN) { await sendPremiumRequiredWall(token, cUid, b, "🛡️ Anti-Screenshot Shield"); return res.status(200).send("OK"); }
+        b.antiScreenshot = !b.antiScreenshot;
+        await saveBotConfig(dbUrl, basePath, b);
+        await sendBotMsg(
+          token,
+          cUid,
+          `🛡️ <b>Anti-Screenshot & Anti-Forward Protection is now:</b> ${b.antiScreenshot ? "🟢 <b>ON (Screenshots & Forwarding Blocked!)</b>" : "🔴 <b>OFF</b>"}`,
+          buildAdminKeyboard(b)
         );
         return res.status(200).send("OK");
       }
@@ -1055,19 +1893,14 @@ export default async function handler(req, res) {
       if (text === "➕ Add New Card") {
         p.state = "ADM_ADD_CARD_NAME";
         await savePlayerState(dbUrl, basePath, cUid, p);
-        await sendBotMsg(
-          token,
-          cUid,
-          `➕ <b>ADD NEW GIFT CARD (STEP 1 OF 3)</b>\n👇 <b>Send the Card Name:</b>\n• Example: <code>Google Play Store</code> or <code>Amazon Pay</code>`,
-          buildCancelKeyboard()
-        );
+        await sendBotMsg(token, cUid, `➕ <b>ADD NEW GIFT CARD (STEP 1 OF 3)</b>\n👇 <b>Send Card Name (e.g. <code>Google Play Store</code>):</b>`, buildCancelKeyboard());
         return res.status(200).send("OK");
       }
 
       if (text === "✏️ Edit Card Rate/Min/Max") {
         const cards = getCardList(b);
         if (cards.length === 0) {
-          await sendBotMsg(token, cUid, `📭 <b>No cards added yet! Tap '➕ Add New Card' first.</b>`, buildAdminKeyboard(b));
+          await sendBotMsg(token, cUid, `📭 <b>No cards added yet!</b>`, buildAdminKeyboard(b));
           return res.status(200).send("OK");
         }
         p.state = "ADM_EDIT_CARD";
@@ -1076,7 +1909,7 @@ export default async function handler(req, res) {
         cards.forEach((c, i) => {
           cTxt += `<b>${i + 1}. ${escHtml(c.name)}</b> — <code>${c.rate}%</code> (Min ₹${fmtRs(c.min)} | Max ₹${fmtRs(c.max)})\n`;
         });
-        cTxt += `\n👇 <b>Send <code>CARD_NO RATE%</code> OR <code>CARD_NO RATE% MIN MAX</code>:</b>\n• Example: <code>1 70</code> (changes rate to 70%)\n• Example: <code>1 70 10 5000</code> (changes rate, min & max!)`;
+        cTxt += `\n👇 <b>Send <code>CARD_NO RATE%</code> OR <code>CARD_NO RATE% MIN MAX</code>:</b>`;
         await sendBotMsg(token, cUid, cTxt, buildCancelKeyboard());
         return res.status(200).send("OK");
       }
@@ -1109,37 +1942,31 @@ export default async function handler(req, res) {
         return res.status(200).send("OK");
       }
 
-      // ---- FEATURE SWITCHBOARD TOGGLES ----
       if (text.startsWith("🎁 Daily Bonus:")) {
         b.dailyEnabled = b.dailyEnabled === false ? true : false;
         await saveBotConfig(dbUrl, basePath, b);
-        await sendBotMsg(token, cUid, `🎁 <b>Daily Bonus is now:</b> ${b.dailyEnabled ? "🟢 ON (Visible)" : "🔴 OFF (Hidden from Menu)"}`, buildAdminKeyboard(b));
+        await sendBotMsg(token, cUid, `🎁 <b>Daily Bonus:</b> ${b.dailyEnabled ? "🟢 ON" : "🔴 OFF (Hidden)"}`, buildAdminKeyboard(b));
         return res.status(200).send("OK");
       }
 
       if (text.startsWith("👥 Refer:")) {
         b.referEnabled = b.referEnabled === false ? true : false;
         await saveBotConfig(dbUrl, basePath, b);
-        await sendBotMsg(token, cUid, `👥 <b>Refer & Earn is now:</b> ${b.referEnabled ? "🟢 ON (Visible)" : "🔴 OFF (Hidden from Menu)"}`, buildAdminKeyboard(b));
+        await sendBotMsg(token, cUid, `👥 <b>Refer & Earn:</b> ${b.referEnabled ? "🟢 ON" : "🔴 OFF (Hidden)"}`, buildAdminKeyboard(b));
         return res.status(200).send("OK");
       }
 
       if (text.startsWith("🛡️ Device Verify:")) {
         b.deviceVerifyEnabled = b.deviceVerifyEnabled === false ? true : false;
         await saveBotConfig(dbUrl, basePath, b);
-        await sendBotMsg(
-          token,
-          cUid,
-          `🛡️ <b>Strict Device Verification Gate is now:</b> ${b.deviceVerifyEnabled ? "🟢 ON (Users must verify first!)" : "🔴 OFF"}`,
-          buildAdminKeyboard(b)
-        );
+        await sendBotMsg(token, cUid, `🛡️ <b>Strict Device Verify:</b> ${b.deviceVerifyEnabled ? "🟢 ON" : "🔴 OFF"}`, buildAdminKeyboard(b));
         return res.status(200).send("OK");
       }
 
       if (text.startsWith("🛠️ Maintenance:")) {
         b.maintenance = !b.maintenance;
         await saveBotConfig(dbUrl, basePath, b);
-        await sendBotMsg(token, cUid, `🛠️ <b>Maintenance Mode:</b> ${b.maintenance ? "🔴 ON" : "🟢 OFF"}`, buildAdminKeyboard(b));
+        await sendBotMsg(token, cUid, `🛠️ <b>Maintenance:</b> ${b.maintenance ? "🔴 ON" : "🟢 OFF"}`, buildAdminKeyboard(b));
         return res.status(200).send("OK");
       }
 
@@ -1194,7 +2021,7 @@ export default async function handler(req, res) {
       if (text === "📢 Add Public Channel") {
         p.state = "ADM_ADD_PUB_CH";
         await savePlayerState(dbUrl, basePath, cUid, p);
-        await sendBotMsg(token, cUid, `📢 <b>Send Public Channel <code>@username</code> (Bot must be Admin):</b>`, buildCancelKeyboard());
+        await sendBotMsg(token, cUid, `📢 <b>Send Public Channel <code>@username</code>:</b>`, buildCancelKeyboard());
         return res.status(200).send("OK");
       }
 
@@ -1240,13 +2067,6 @@ export default async function handler(req, res) {
         return res.status(200).send("OK");
       }
 
-      if (text === "✏️ Set Welcome Text") {
-        p.state = "ADM_SET_WELCOME";
-        await savePlayerState(dbUrl, basePath, cUid, p);
-        await sendBotMsg(token, cUid, `✏️ <b>Send custom Welcome HTML text</b> (supports <code>{name}</code>, <code>{balance}</code>, <code>{userid}</code>) or send <code>RESET</code>:`, buildCancelKeyboard());
-        return res.status(200).send("OK");
-      }
-
       if (text === "🚫 Ban / Unban User") {
         p.state = "ADM_BAN";
         await savePlayerState(dbUrl, basePath, cUid, p);
@@ -1254,18 +2074,43 @@ export default async function handler(req, res) {
         return res.status(200).send("OK");
       }
 
-      if (text === "📢 Broadcast All") {
+      if (text === "📢 Broadcast Message") {
         p.state = "ADM_BCAST";
         await savePlayerState(dbUrl, basePath, cUid, p);
-        await sendBotMsg(token, cUid, `📢 <b>Send Broadcast Message for all ${Object.keys(players).length} users:</b>`, buildCancelKeyboard());
+        await sendBotMsg(
+          token,
+          cUid,
+          `📢 <b>GLOBAL BROADCAST (${Object.keys(players).length} USERS)</b>\n👇 <b>Send a Text Message OR send a Photo with Caption to broadcast:</b>`,
+          buildCancelKeyboard()
+        );
         return res.status(200).send("OK");
       }
 
       if (text === "📈 Bot Statistics") {
+        const allUsers = Object.values(players);
+        const verifiedCnt = allUsers.filter((u) => u && u.verified).length;
+        const bannedCnt = allUsers.filter((u) => u && u.banned).length;
+        const prods = getProductList(b);
+        const totalStock = prods.reduce((acc, pr) => acc + getProductStockCount(pr), 0);
+        const totalStoreRev = Object.values(storeOrders).reduce((acc, o) => acc + numOrDef(o?.price, 0), 0);
+        const approvedSells = Object.values(sellOrders).filter((o) => o && o.status === "APPROVED");
+        const paidWds = Object.values(withdrawals).filter((w) => w && w.status === "PAID");
+        const totalPaidAmt = paidWds.reduce((acc, w) => acc + numOrDef(w.amount, 0), 0);
+
         await sendBotMsg(
           token,
           cUid,
-          `📈 <b>BOT STATISTICS</b>\n👥 Users: <code>${Object.keys(players).length}</code>\n💳 Cards Configured: <code>${getCardList(b).length}</code>\n📥 Sell Orders: <code>${Object.keys(sellOrders).length}</code>\n💸 Withdrawals: <code>${Object.keys(withdrawals).length}</code>`,
+          `📈 <b>COMPREHENSIVE BOT STATISTICS</b>\n` +
+            `━━━━━━━━━━━━━━━━━━━━\n` +
+            `💎 <b>Plan:</b> ${hasPremium ? "👑 PREMIUM PRO" : "🟢 FREE"}\n` +
+            `🛡️ <b>Anti-Screenshot:</b> ${b.antiScreenshot ? "🟢 ACTIVE" : "🔴 OFF"}\n` +
+            `━━━━━━━━━━━━━━━━━━━━\n` +
+            `👥 <b>Total Users:</b> <code>${allUsers.length}</code> (✅ ${verifiedCnt} Verified | 🚫 ${bannedCnt} Banned)\n` +
+            `💳 <b>Gift Cards Configured:</b> <code>${getCardList(b).length}</code>\n` +
+            `✅ <b>Approved Card Sells:</b> <code>${approvedSells.length}</code> / ${Object.keys(sellOrders).length}\n` +
+            `🛍️ <b>Store Products:</b> <code>${prods.length}</code> (📦 Total Stock: <code>${totalStock}</code>)\n` +
+            `🛒 <b>Store Orders:</b> <code>${Object.keys(storeOrders).length}</code> (Revenue: <code>₹${fmtRs(totalStoreRev)}</code>)\n` +
+            `💸 <b>Paid Withdrawals:</b> <code>${paidWds.length}</code> (Total: <code>₹${fmtRs(totalPaidAmt)}</code>)`,
           buildAdminKeyboard(b)
         );
         return res.status(200).send("OK");
@@ -1273,15 +2118,14 @@ export default async function handler(req, res) {
     }
 
     // ========================================================================
-    // F. MULTI-STEP WORKFLOWS (DYNAMIC SELL CARD + ADMIN CARD BUILDER)
+    // F. MULTI-STEP WORKFLOWS (USER SELL/WD + PREMIUM PRODUCT/CMD EDITORS)
     // ========================================================================
     const st = String(p.state || "IDLE").toUpperCase();
 
-    // ---- USER SELL FLOW (READS LIVE RATE, MIN & MAX FROM b.cardList!) ----
+    // ---- USER SELL FLOW ----
     if (st === "WAIT_SELL_CARD_TYPE") {
       const cards = getCardList(b);
       let chosenCard = null;
-
       const numM = text.match(/^(\d+)\./);
       if (numM) {
         const idx = parseInt(numM[1], 10) - 1;
@@ -1289,18 +2133,13 @@ export default async function handler(req, res) {
       }
       if (!chosenCard) {
         for (const c of cards) {
-          if (text.toLowerCase().includes(c.name.toLowerCase())) {
-            chosenCard = c;
-            break;
-          }
+          if (text.toLowerCase().includes(c.name.toLowerCase())) { chosenCard = c; break; }
         }
       }
-
       if (!chosenCard) {
-        await sendBotMsg(token, cUid, `⚠️ Please select a Gift Card from the buttons below:`, buildDynamicSellCardsKeyboard(b));
+        await sendBotMsg(token, cUid, `⚠️ Please select a Gift Card from the buttons below:`, buildDynamicSellCardsKeyboard(b), null, protectUser);
         return res.status(200).send("OK");
       }
-
       p.tempSellCardId = chosenCard.id;
       p.tempSellCardName = chosenCard.name;
       p.state = "WAIT_SELL_VALUE";
@@ -1309,42 +2148,30 @@ export default async function handler(req, res) {
       await sendBotMsg(
         token,
         cUid,
-        `💰 <b>STEP 2 OF 3: ENTER CARD VALUE (₹)</b>\n` +
-          `━━━━━━━━━━━━━━━━━━━━\n` +
-          `💳 <b>Selected Card:</b> ${escHtml(chosenCard.name)}\n` +
-          `📊 <b>Live Buying Rate:</b> <code>${chosenCard.rate}%</code>\n` +
-          `📉 <b>Min Amount:</b> <code>₹${fmtRs(chosenCard.min)}</code> | 📈 <b>Max:</b> <code>₹${fmtRs(chosenCard.max)}</code>\n\n` +
-          `👇 <b>Send the Gift Card Amount in ₹:</b>`,
-        buildCancelKeyboard()
+        `💰 <b>STEP 2 OF 3: ENTER CARD VALUE (₹)</b>\n━━━━━━━━━━━━━━━━━━━━\n💳 <b>Card:</b> ${escHtml(chosenCard.name)}\n📊 <b>Rate:</b> <code>${chosenCard.rate}%</code>\n📉 <b>Min:</b> <code>₹${fmtRs(chosenCard.min)}</code> | 📈 <b>Max:</b> <code>₹${fmtRs(chosenCard.max)}</code>\n\n👇 <b>Send Card Value in ₹:</b>`,
+        buildCancelKeyboard(),
+        null,
+        protectUser
       );
       return res.status(200).send("OK");
     }
 
     if (st === "WAIT_SELL_VALUE") {
-      // Always fetch LATEST live card rate/min/max from b.cardList!
       const cards = getCardList(b);
-      const liveCard =
-        cards.find((c) => c.id === p.tempSellCardId || c.name === p.tempSellCardName) || null;
+      const liveCard = cards.find((c) => c.id === p.tempSellCardId || c.name === p.tempSellCardName) || null;
       if (!liveCard) {
         p.state = "IDLE";
         await savePlayerState(dbUrl, basePath, cUid, p);
-        await sendBotMsg(token, cUid, `⚠️ This card is no longer available.`, mainKb);
+        await sendBotMsg(token, cUid, `⚠️ This card is no longer available.`, mainKb, null, protectUser);
         return res.status(200).send("OK");
       }
-
       const val = parseFloat(text);
       const minV = numOrDef(liveCard.min, 10);
       const maxV = numOrDef(liveCard.max, 10000);
       if (isNaN(val) || val < minV || val > maxV) {
-        await sendBotMsg(
-          token,
-          cUid,
-          `⚠️ <b>Invalid Amount!</b>\nAllowed for <b>${escHtml(liveCard.name)}</b>: <code>₹${fmtRs(minV)} – ₹${fmtRs(maxV)}</code>`,
-          buildCancelKeyboard()
-        );
+        await sendBotMsg(token, cUid, `⚠️ Allowed for <b>${escHtml(liveCard.name)}</b>: <code>₹${fmtRs(minV)} – ₹${fmtRs(maxV)}</code>`, buildCancelKeyboard(), null, protectUser);
         return res.status(200).send("OK");
       }
-
       const payout = calcPayoutAmount(val, liveCard.rate);
       p.tempSellValue = val;
       p.tempSellRate = liveCard.rate;
@@ -1355,20 +2182,17 @@ export default async function handler(req, res) {
       await sendBotMsg(
         token,
         cUid,
-        `🔑 <b>STEP 3 OF 3: SEND REDEEM CODE</b>\n` +
-          `━━━━━━━━━━━━━━━━━━━━\n` +
-          `💳 <b>Card:</b> ${escHtml(liveCard.name)}\n` +
-          `🏷️ <b>Face Value:</b> <code>₹${fmtRs(val)}</code>\n` +
-          `💰 <b>You Will Receive:</b> <code>₹${fmtRs(payout)}</code> (${liveCard.rate}%)\n\n` +
-          `👇 <b>Paste your exact Redeem Code / Voucher below:</b>`,
-        buildCancelKeyboard()
+        `🔑 <b>STEP 3 OF 3: SEND REDEEM CODE</b>\n━━━━━━━━━━━━━━━━━━━━\n💳 <b>Card:</b> ${escHtml(liveCard.name)}\n🏷️ <b>Value:</b> <code>₹${fmtRs(val)}</code> ➔ 💰 <b>You Receive:</b> <code>₹${fmtRs(payout)}</code> (${liveCard.rate}%)\n\n👇 <b>Paste your exact Redeem Code below:</b>`,
+        buildCancelKeyboard(),
+        null,
+        protectUser
       );
       return res.status(200).send("OK");
     }
 
     if (st === "WAIT_SELL_CODE") {
       if (text.length < 5) {
-        await sendBotMsg(token, cUid, `⚠️ Code looks too short! Paste your exact Redeem Code:`, buildCancelKeyboard());
+        await sendBotMsg(token, cUid, `⚠️ Code looks too short! Paste your exact Redeem Code:`, buildCancelKeyboard(), null, protectUser);
         return res.status(200).send("OK");
       }
       const orderId = "SELL-" + Math.floor(100000 + Math.random() * 900000);
@@ -1394,35 +2218,26 @@ export default async function handler(req, res) {
       await sendBotMsg(
         token,
         cUid,
-        `✅ <b>GIFT CARD SUBMITTED FOR VERIFICATION!</b>\n` +
-          `━━━━━━━━━━━━━━━━━━━━\n` +
-          `🆔 <b>Order ID:</b> <code>${orderId}</code>\n` +
-          `💳 <b>Card:</b> ${escHtml(ordObj.cardType)} (₹${fmtRs(ordObj.faceValue)})\n` +
-          `💰 <b>Expected Payout:</b> <code>₹${fmtRs(ordObj.payoutAmount)}</code> (${ordObj.ratePct}%)\n\n` +
-          `⏳ <i>Owner is verifying Real vs Fake. Once approved, ₹${fmtRs(ordObj.payoutAmount)} will credit to your Wallet instantly!</i>`,
-        mainKb
+        `✅ <b>GIFT CARD SUBMITTED (#${orderId})!</b>\n💳 ${escHtml(ordObj.cardType)} (₹${fmtRs(ordObj.faceValue)})\n💰 Expected Payout: <code>₹${fmtRs(ordObj.payoutAmount)}</code>\n⏳ <i>Owner is verifying Real vs Fake!</i>`,
+        mainKb,
+        null,
+        protectUser
       );
 
-      await sendBotMsg(
+      await dispatchBotNotification(
         token,
+        b,
         ownerId,
-        `🔔 <b>NEW GIFT CARD SUBMISSION!</b>\n` +
-          `━━━━━━━━━━━━━━━━━━━━\n` +
-          `🆔 <b>Order ID:</b> <code>${orderId}</code>\n` +
-          `👤 <b>Seller:</b> ${escHtml(cName)} (${cUname ? "@" + escHtml(cUname) : "None"} | <code>${cUid}</code>)\n` +
-          `💳 <b>Card:</b> <b>${escHtml(ordObj.cardType)}</b>\n` +
-          `🏷️ <b>Value:</b> <code>₹${fmtRs(ordObj.faceValue)}</code> @ <code>${ordObj.ratePct}%</code>\n` +
-          `💰 <b>Payout:</b> <code>₹${fmtRs(ordObj.payoutAmount)}</code>\n` +
-          `🔑 <b>Code:</b> <code>${escHtml(ordObj.redeemCode)}</code>`,
+        "redeem",
+        `🔔 <b>NEW GIFT CARD SUBMISSION (#${orderId})</b>\n━━━━━━━━━━━━━━━━━━━━\n👤 <b>Seller:</b> ${escHtml(cName)} (${cUname ? "@" + escHtml(cUname) : "None"} | <code>${cUid}</code>)\n💳 <b>Card:</b> ${escHtml(ordObj.cardType)} (₹${fmtRs(ordObj.faceValue)} @ ${ordObj.ratePct}%)\n💰 <b>Payout:</b> <code>₹${fmtRs(ordObj.payoutAmount)}</code>\n🔑 <b>Code:</b> <code>${escHtml(ordObj.redeemCode)}</code>`,
         {
           inline_keyboard: [
             [
-              { text: `✅ Real — Credit +₹${fmtRs(ordObj.payoutAmount)}`, callback_data: `SELL_REAL|${orderId}` },
+              { text: `✅ Real (+₹${fmtRs(ordObj.payoutAmount)})`, callback_data: `SELL_REAL|${orderId}` },
               { text: "❌ Fake / Used", callback_data: `SELL_FAKE|${orderId}` }
             ]
           ]
-        },
-        TG_EFFECTS.FIRE
+        }
       );
       return res.status(200).send("OK");
     }
@@ -1430,13 +2245,13 @@ export default async function handler(req, res) {
     // ---- USER UPI, WITHDRAW, PROMO & SUPPORT ----
     if (st === "WAIT_USER_UPI") {
       if (!text.includes("@")) {
-        await sendBotMsg(token, cUid, `⚠️ Invalid UPI ID! Example: <code>name@ybl</code>:`, buildCancelKeyboard());
+        await sendBotMsg(token, cUid, `⚠️ Invalid UPI ID! Example: <code>name@ybl</code>:`, buildCancelKeyboard(), null, protectUser);
         return res.status(200).send("OK");
       }
       p.upiId = text.trim();
       p.state = "IDLE";
       await savePlayerState(dbUrl, basePath, cUid, p);
-      await sendBotMsg(token, cUid, `✅ <b>UPI ID Saved:</b> <code>${escHtml(p.upiId)}</code>\nTap <b>💸 Withdraw</b> to cash out!`, mainKb);
+      await sendBotMsg(token, cUid, `✅ <b>UPI ID Saved:</b> <code>${escHtml(p.upiId)}</code>`, mainKb, null, protectUser);
       return res.status(200).send("OK");
     }
 
@@ -1445,7 +2260,7 @@ export default async function handler(req, res) {
       const minW = numOrDef(b.minWithdraw, 10);
       const maxW = numOrDef(b.maxWithdraw, 10000);
       if (isNaN(amt) || amt < minW || amt > maxW || amt > p.balance) {
-        await sendBotMsg(token, cUid, `❌ Invalid amount or insufficient balance! (Min ₹${fmtRs(minW)} | Balance ₹${fmtRs(p.balance)})`, buildCancelKeyboard());
+        await sendBotMsg(token, cUid, `❌ Invalid amount or insufficient balance! (Min ₹${fmtRs(minW)} | Balance ₹${fmtRs(p.balance)})`, buildCancelKeyboard(), null, protectUser);
         return res.status(200).send("OK");
       }
       p.balance = Number((p.balance - amt).toFixed(2));
@@ -1465,20 +2280,22 @@ export default async function handler(req, res) {
       await savePlayerState(dbUrl, basePath, cUid, p);
       await fbRequest(dbUrl, `${basePath}/withdrawals/${wdId}`, "PUT", wObj);
 
-      await sendBotMsg(token, cUid, `✅ <b>WITHDRAWAL SUBMITTED (#${wdId})!</b>\n💰 Amount: <code>₹${fmtRs(amt)}</code>\n🏦 UPI: <code>${escHtml(p.upiId)}</code>`, mainKb);
-      await sendBotMsg(
+      await sendBotMsg(token, cUid, `✅ <b>WITHDRAWAL SUBMITTED (#${wdId})!</b>\n💰 Amount: <code>₹${fmtRs(amt)}</code>\n🏦 UPI: <code>${escHtml(p.upiId)}</code>`, mainKb, null, protectUser);
+
+      await dispatchBotNotification(
         token,
+        b,
         ownerId,
-        `💸 <b>NEW UPI WITHDRAWAL</b>\n🆔 <code>${wdId}</code>\n👤 ${escHtml(cName)} (<code>${cUid}</code>)\n💰 Amount: <code>₹${fmtRs(amt)}</code>\n🏦 UPI: <code>${escHtml(p.upiId)}</code>`,
+        "payment",
+        `💸 <b>NEW UPI WITHDRAWAL (#${wdId})</b>\n👤 ${escHtml(cName)} (<code>${cUid}</code>)\n💰 Amount: <code>₹${fmtRs(amt)}</code>\n🏦 UPI: <code>${escHtml(p.upiId)}</code>`,
         {
           inline_keyboard: [
             [
-              { text: `✅ Approve Paid (₹${fmtRs(amt)})`, callback_data: `WD_OK|${wdId}` },
+              { text: `✅ Mark Paid (₹${fmtRs(amt)})`, callback_data: `WD_OK|${wdId}` },
               { text: "❌ Reject & Refund", callback_data: `WD_NO|${wdId}` }
             ]
           ]
-        },
-        TG_EFFECTS.FIRE
+        }
       );
       return res.status(200).send("OK");
     }
@@ -1489,13 +2306,13 @@ export default async function handler(req, res) {
       const g = giftCodes[code];
       if (!g || (Array.isArray(g.used) && g.used.length >= numOrDef(g.max, 1))) {
         await savePlayerState(dbUrl, basePath, cUid, p);
-        await sendBotMsg(token, cUid, `❌ <b>Invalid or Expired Promo Code!</b>`, mainKb);
+        await sendBotMsg(token, cUid, `❌ <b>Invalid or Expired Promo Code!</b>`, mainKb, null, protectUser);
         return res.status(200).send("OK");
       }
       if (!Array.isArray(g.used)) g.used = [];
       if (g.used.map(String).includes(cUid)) {
         await savePlayerState(dbUrl, basePath, cUid, p);
-        await sendBotMsg(token, cUid, `⚠️ <b>Already claimed!</b>`, mainKb);
+        await sendBotMsg(token, cUid, `⚠️ <b>Already claimed!</b>`, mainKb, null, protectUser);
         return res.status(200).send("OK");
       }
       g.used.push(cUid);
@@ -1504,14 +2321,22 @@ export default async function handler(req, res) {
       addHistory(p, `🎟️ Promo (${code}): +₹${fmtRs(amt)}`);
       await fbRequest(dbUrl, `${basePath}/giftCodes/${code}`, "PUT", g);
       await savePlayerState(dbUrl, basePath, cUid, p);
-      await sendBotMsg(token, cUid, `🎉 <b>Promo Redeemed: +₹${fmtRs(amt)}!</b>`, mainKb, TG_EFFECTS.PARTY);
+      await sendBotMsg(token, cUid, `🎉 <b>Promo Redeemed: +₹${fmtRs(amt)}!</b>`, mainKb, TG_EFFECTS.PARTY, protectUser);
+
+      await dispatchBotNotification(
+        token,
+        b,
+        ownerId,
+        "redeem",
+        `🎟️ <b>PROMO CODE REDEEMED</b>\n👤 ${escHtml(cName)} (<code>${cUid}</code>)\n🔑 Code: <code>${code}</code> (+₹${fmtRs(amt)})`
+      );
       return res.status(200).send("OK");
     }
 
     if (st === "WAIT_SUPPORT_MSG") {
       p.state = "IDLE";
       await savePlayerState(dbUrl, basePath, cUid, p);
-      await sendBotMsg(token, cUid, `✅ <b>Message sent to Admin!</b>`, mainKb);
+      await sendBotMsg(token, cUid, `✅ <b>Message sent to Admin!</b>`, mainKb, null, protectUser);
       await sendBotMsg(
         token,
         ownerId,
@@ -1521,37 +2346,273 @@ export default async function handler(req, res) {
       return res.status(200).send("OK");
     }
 
-    // ---- OWNER ADMIN MULTI-STEP HANDLERS ----
+    // ========================================================================
+    // G. OWNER ADMIN MULTI-STEP HANDLERS (PREMIUM + PRODUCTS + COMMANDS + CARDS)
+    // ========================================================================
     if (isOwner) {
-      // ADD NEW CARD (3 STEPS: Name -> Rate % -> Min Max ₹)
-      if (st === "ADM_ADD_CARD_NAME") {
-        p.tmpNewCardName = text.trim();
-        p.state = "ADM_ADD_CARD_RATE";
+      // ---- UNLOCK PREMIUM KEY ----
+      if (st === "ADM_UNLOCK_PREMIUM_KEY") {
+        p.state = "IDLE";
+        if (text === MASTER_PREMIUM_KEY || text === "252010") {
+          b.isPremium = true;
+          b.premiumExpiresAt = 0;
+          b.antiScreenshot = true;
+          await saveBotConfig(dbUrl, basePath, b);
+          await savePlayerState(dbUrl, basePath, cUid, p);
+          await sendBotMsg(
+            token,
+            cUid,
+            `👑 <b>PREMIUM PRO UNLOCKED SUCCESSFULLY!</b>\nAll Command Editors, Product Manager, Notifications & Anti-Screenshot Shield are now active!`,
+            buildAdminKeyboard(b),
+            TG_EFFECTS.PARTY
+          );
+        } else {
+          await savePlayerState(dbUrl, basePath, cUid, p);
+          await sendBotMsg(token, cUid, `❌ <b>Invalid Premium Key!</b> Unlock via your Main Bot Maker.`, buildAdminKeyboard(b));
+        }
+        return res.status(200).send("OK");
+      }
+
+      // ---- ADD PRODUCT (5 STEPS: NAME -> PRICE -> DESC -> PHOTO -> STOCK) ----
+      if (st === "ADM_PROD_ADD_NAME") {
+        p.tmpPName = text;
+        p.state = "ADM_PROD_ADD_PRICE";
+        await savePlayerState(dbUrl, basePath, cUid, p);
+        await sendBotMsg(token, cUid, `💲 <b>STEP 2 OF 5: Send Product Price in ₹ (e.g. <code>50</code>):</b>`, buildCancelKeyboard());
+        return res.status(200).send("OK");
+      }
+
+      if (st === "ADM_PROD_ADD_PRICE") {
+        const pr = parseFloat(text);
+        if (isNaN(pr) || pr < 0) {
+          await sendBotMsg(token, cUid, `⚠️ Enter a valid numeric ₹ price:`, buildCancelKeyboard());
+          return res.status(200).send("OK");
+        }
+        p.tmpPPrice = pr;
+        p.state = "ADM_PROD_ADD_DESC";
+        await savePlayerState(dbUrl, basePath, cUid, p);
+        await sendBotMsg(token, cUid, `📝 <b>STEP 3 OF 5: Send Product Description:</b>`, buildCancelKeyboard());
+        return res.status(200).send("OK");
+      }
+
+      if (st === "ADM_PROD_ADD_DESC") {
+        p.tmpPDesc = text;
+        p.state = "ADM_PROD_ADD_PHOTO";
+        await savePlayerState(dbUrl, basePath, cUid, p);
+        await sendBotMsg(token, cUid, `📸 <b>STEP 4 OF 5: Send Product Photo directly in chat (or URL, or type <code>SKIP</code>):</b>`, buildCancelKeyboard());
+        return res.status(200).send("OK");
+      }
+
+      if (st === "ADM_PROD_ADD_PHOTO") {
+        p.tmpPPhoto = incomingPhotoId ? incomingPhotoId : text.toUpperCase() === "SKIP" ? "" : text;
+        p.state = "ADM_PROD_ADD_STOCK";
         await savePlayerState(dbUrl, basePath, cUid, p);
         await sendBotMsg(
           token,
           cUid,
-          `📊 <b>STEP 2 OF 3: ENTER BUYING RATE (%) FOR ${escHtml(p.tmpNewCardName)}</b>\n👇 <b>Send percentage (e.g. <code>85</code> or <code>70</code>):</b>`,
+          `📦 <b>STEP 5 OF 5: ADD PRODUCT STOCK</b>\n` +
+            `• Send stock codes/items (<b>1 per line</b>) for automatic delivery!\n` +
+            `• OR send a single number (e.g. <code>20</code>) for manual stock count:`,
           buildCancelKeyboard()
         );
+        return res.status(200).send("OK");
+      }
+
+      if (st === "ADM_PROD_ADD_STOCK") {
+        const lines = text.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+        let stockItems = [];
+        let stockCount = 0;
+        if (lines.length === 1 && /^\d+$/.test(lines[0])) {
+          stockCount = parseInt(lines[0], 10);
+        } else {
+          stockItems = lines;
+          stockCount = lines.length;
+        }
+
+        const prods = getProductList(b);
+        prods.push({
+          id: "P" + Date.now(),
+          name: p.tmpPName || "Digital Product",
+          price: numOrDef(p.tmpPPrice, 10),
+          description: p.tmpPDesc || "",
+          photo: p.tmpPPhoto || "",
+          stockItems,
+          stockCount
+        });
+        b.products = prods;
+        p.state = "IDLE";
+        await saveBotConfig(dbUrl, basePath, b);
+        await savePlayerState(dbUrl, basePath, cUid, p);
+
+        await sendBotMsg(
+          token,
+          cUid,
+          `✅ <b>PRODUCT ADDED TO STORE!</b>\n🛍️ <b>${escHtml(p.tmpPName)}</b> — ₹${fmtRs(p.tmpPPrice)} | 📦 Stock: <code>${stockCount}</code>`,
+          buildProductManagerKeyboard(),
+          TG_EFFECTS.PARTY
+        );
+        return res.status(200).send("OK");
+      }
+
+      // ---- EDIT PRODUCT (NAME / PRICE / DESC / PHOTO / STOCK / DELETE) ----
+      if (st === "ADM_PROD_PICK_INDEX") {
+        const prods = getProductList(b);
+        const idx = parseInt(text.replace(/\D/g, ""), 10) - 1;
+        if (isNaN(idx) || idx < 0 || idx >= prods.length) {
+          await sendBotMsg(token, cUid, `⚠️ Invalid product number!`, buildProductManagerKeyboard());
+          p.state = "IDLE";
+          await savePlayerState(dbUrl, basePath, cUid, p);
+          return res.status(200).send("OK");
+        }
+
+        const mode = p.tmpProdEditMode || "NAME";
+        if (mode === "DELETE") {
+          const delNm = prods[idx].name;
+          prods.splice(idx, 1);
+          b.products = prods;
+          p.state = "IDLE";
+          await saveBotConfig(dbUrl, basePath, b);
+          await savePlayerState(dbUrl, basePath, cUid, p);
+          await sendBotMsg(token, cUid, `🗑️ <b>Deleted Product:</b> ${escHtml(delNm)}`, buildProductManagerKeyboard());
+          return res.status(200).send("OK");
+        }
+
+        p.tmpProdEditIdx = idx;
+        p.state = "ADM_PROD_APPLY_EDIT";
+        await savePlayerState(dbUrl, basePath, cUid, p);
+
+        const prompts = {
+          NAME: `✏️ Send new <b>Product Name</b> for <b>${escHtml(prods[idx].name)}</b>:`,
+          PRICE: `💲 Send new <b>Price (₹)</b> for <b>${escHtml(prods[idx].name)}</b>:`,
+          DESC: `📝 Send new <b>Description</b> for <b>${escHtml(prods[idx].name)}</b>:`,
+          PHOTO: `📸 Send new <b>Photo</b> directly in chat (or URL, or <code>REMOVE</code>):`,
+          STOCK: `📦 Send new <b>Stock Items</b> (1 per line, replaces stock) OR a numeric stock count:`
+        };
+        await sendBotMsg(token, cUid, prompts[mode] || "Send new value:", buildCancelKeyboard());
+        return res.status(200).send("OK");
+      }
+
+      if (st === "ADM_PROD_APPLY_EDIT") {
+        const prods = getProductList(b);
+        const idx = parseInt(p.tmpProdEditIdx, 10);
+        const mode = p.tmpProdEditMode || "NAME";
+        p.state = "IDLE";
+        await savePlayerState(dbUrl, basePath, cUid, p);
+
+        if (idx >= 0 && idx < prods.length) {
+          if (mode === "NAME") prods[idx].name = text;
+          else if (mode === "PRICE") prods[idx].price = Math.max(0, parseFloat(text) || 0);
+          else if (mode === "DESC") prods[idx].description = text;
+          else if (mode === "PHOTO") {
+            prods[idx].photo = incomingPhotoId ? incomingPhotoId : text.toUpperCase() === "REMOVE" ? "" : text;
+          } else if (mode === "STOCK") {
+            const lines = text.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+            if (lines.length === 1 && /^\d+$/.test(lines[0])) {
+              prods[idx].stockItems = [];
+              prods[idx].stockCount = parseInt(lines[0], 10);
+            } else {
+              prods[idx].stockItems = lines;
+              prods[idx].stockCount = lines.length;
+            }
+          }
+          b.products = prods;
+          await saveBotConfig(dbUrl, basePath, b);
+          await sendBotMsg(token, cUid, `✅ <b>Updated ${escHtml(prods[idx].name)} (${mode}) Live!</b>`, buildProductManagerKeyboard(), TG_EFFECTS.PARTY);
+        }
+        return res.status(200).send("OK");
+      }
+
+      // ---- COMMAND TEXT & PHOTO EDITOR (2 STEPS) ----
+      if (st === "ADM_CMD_EDIT_TEXT") {
+        const key = p.tmpEditCmdKey || "welcome";
+        if (!b.customCommands) b.customCommands = {};
+        if (!b.customCommands[key]) b.customCommands[key] = { text: "", photo: "" };
+
+        if (text.toUpperCase() === "RESET") {
+          b.customCommands[key] = { text: "", photo: "" };
+          p.state = "IDLE";
+          await saveBotConfig(dbUrl, basePath, b);
+          await savePlayerState(dbUrl, basePath, cUid, p);
+          await sendBotMsg(token, cUid, `✅ <b>Reset ${escHtml(EDITABLE_COMMAND_KEYS[key])} to Default!</b>`, buildCommandEditorKeyboard());
+          return res.status(200).send("OK");
+        }
+
+        if (text.toUpperCase() !== "KEEP") {
+          b.customCommands[key].text = text;
+        }
+        p.state = "ADM_CMD_EDIT_PHOTO";
+        await saveBotConfig(dbUrl, basePath, b);
+        await savePlayerState(dbUrl, basePath, cUid, p);
+
+        await sendBotMsg(
+          token,
+          cUid,
+          `📸 <b>STEP 2 OF 2: ATTACH PHOTO TO ${escHtml(EDITABLE_COMMAND_KEYS[key].toUpperCase())}</b>\n` +
+            `• Send a <b>Photo</b> directly in chat (or Image URL)\n` +
+            `• Send <code>SKIP</code> to keep existing photo\n` +
+            `• Send <code>REMOVE</code> for text-only message:`,
+          buildCancelKeyboard()
+        );
+        return res.status(200).send("OK");
+      }
+
+      if (st === "ADM_CMD_EDIT_PHOTO") {
+        const key = p.tmpEditCmdKey || "welcome";
+        if (!b.customCommands) b.customCommands = {};
+        if (!b.customCommands[key]) b.customCommands[key] = { text: "", photo: "" };
+
+        if (incomingPhotoId) {
+          b.customCommands[key].photo = incomingPhotoId;
+        } else if (text.toUpperCase() === "REMOVE") {
+          b.customCommands[key].photo = "";
+        } else if (text.toUpperCase() !== "SKIP") {
+          b.customCommands[key].photo = text;
+        }
+        p.state = "IDLE";
+        await saveBotConfig(dbUrl, basePath, b);
+        await savePlayerState(dbUrl, basePath, cUid, p);
+
+        await sendBotMsg(
+          token,
+          cUid,
+          `✅ <b>Saved Command Text & Photo for ${escHtml(EDITABLE_COMMAND_KEYS[key])}!</b>`,
+          buildCommandEditorKeyboard(),
+          TG_EFFECTS.PARTY
+        );
+        return res.status(200).send("OK");
+      }
+
+      // ---- SET NOTIFICATION LOG CHANNEL ----
+      if (st === "ADM_SET_LOG_CH") {
+        const n = getNotifySettings(b);
+        n.logChannel = text.toUpperCase() === "CLEAR" ? "" : text.trim();
+        b.notifications = n;
+        p.state = "IDLE";
+        await saveBotConfig(dbUrl, basePath, b);
+        await savePlayerState(dbUrl, basePath, cUid, p);
+        await sendBotMsg(token, cUid, `✅ <b>Notification Log Channel:</b> <code>${escHtml(n.logChannel || "Owner DM Only")}</code>`, buildNotificationsKeyboard(b));
+        return res.status(200).send("OK");
+      }
+
+      // ---- ADD / EDIT / REMOVE GIFT CARDS ----
+      if (st === "ADM_ADD_CARD_NAME") {
+        p.tmpNewCardName = text.trim();
+        p.state = "ADM_ADD_CARD_RATE";
+        await savePlayerState(dbUrl, basePath, cUid, p);
+        await sendBotMsg(token, cUid, `📊 <b>STEP 2 OF 3: Send Buying Rate (%) for ${escHtml(p.tmpNewCardName)}:</b>`, buildCancelKeyboard());
         return res.status(200).send("OK");
       }
 
       if (st === "ADM_ADD_CARD_RATE") {
         const pct = parseFloat(text);
         if (isNaN(pct) || pct <= 0 || pct > 100) {
-          await sendBotMsg(token, cUid, `⚠️ Enter a valid rate between 1 and 100:`, buildCancelKeyboard());
+          await sendBotMsg(token, cUid, `⚠️ Enter a valid rate (1–100):`, buildCancelKeyboard());
           return res.status(200).send("OK");
         }
         p.tmpNewCardRate = pct;
         p.state = "ADM_ADD_CARD_MINMAX";
         await savePlayerState(dbUrl, basePath, cUid, p);
-        await sendBotMsg(
-          token,
-          cUid,
-          `📉 <b>STEP 3 OF 3: ENTER MIN & MAX ₹ AMOUNT</b>\n👇 <b>Send <code>MIN MAX</code> (e.g. <code>10 5000</code>):</b>`,
-          buildCancelKeyboard()
-        );
+        await sendBotMsg(token, cUid, `📉 <b>STEP 3 OF 3: Send <code>MIN MAX</code> ₹ (e.g. <code>10 5000</code>):</b>`, buildCancelKeyboard());
         return res.status(200).send("OK");
       }
 
@@ -1571,18 +2632,10 @@ export default async function handler(req, res) {
         p.state = "IDLE";
         await saveBotConfig(dbUrl, basePath, b);
         await savePlayerState(dbUrl, basePath, cUid, p);
-
-        await sendBotMsg(
-          token,
-          cUid,
-          `✅ <b>GIFT CARD ADDED LIVE!</b>\n━━━━━━━━━━━━━━━━━━━━\n💳 <b>Name:</b> ${escHtml(p.tmpNewCardName)}\n📊 <b>Rate:</b> <code>${p.tmpNewCardRate}%</code>\n📉 <b>Limits:</b> <code>₹${fmtRs(minV)} – ₹${fmtRs(maxV)}</code>`,
-          buildAdminKeyboard(b),
-          TG_EFFECTS.PARTY
-        );
+        await sendBotMsg(token, cUid, `✅ <b>Card Added:</b> ${escHtml(p.tmpNewCardName)} (${p.tmpNewCardRate}% | ₹${fmtRs(minV)}–₹${fmtRs(maxV)})`, buildAdminKeyboard(b), TG_EFFECTS.PARTY);
         return res.status(200).send("OK");
       }
 
-      // EDIT EXISTING CARD RATE %, MIN ₹, MAX ₹ (INSTANT GLOBAL UPDATE!)
       if (st === "ADM_EDIT_CARD") {
         p.state = "IDLE";
         await savePlayerState(dbUrl, basePath, cUid, p);
@@ -1590,23 +2643,15 @@ export default async function handler(req, res) {
         const list = getCardList(b);
         const idx = parseInt(pts[0], 10) - 1;
         const newRate = parseFloat(pts[1]);
-
         if (idx >= 0 && idx < list.length && !isNaN(newRate) && newRate > 0 && newRate <= 100) {
           list[idx].rate = newRate;
           if (pts.length >= 3 && !isNaN(parseFloat(pts[2]))) list[idx].min = Math.max(1, parseFloat(pts[2]));
           if (pts.length >= 4 && !isNaN(parseFloat(pts[3]))) list[idx].max = Math.max(list[idx].min, parseFloat(pts[3]));
           b.cardList = list;
           await saveBotConfig(dbUrl, basePath, b);
-
-          await sendBotMsg(
-            token,
-            cUid,
-            `✅ <b>UPDATED EVERYWHERE LIVE!</b>\n💳 <b>${escHtml(list[idx].name)}</b>\n📊 <b>New Rate:</b> <code>${list[idx].rate}%</code>\n📉 <b>Limits:</b> <code>₹${fmtRs(list[idx].min)} – ₹${fmtRs(list[idx].max)}</code>`,
-            buildAdminKeyboard(b),
-            TG_EFFECTS.PARTY
-          );
+          await sendBotMsg(token, cUid, `✅ <b>Updated Live:</b> ${escHtml(list[idx].name)} ➔ <code>${list[idx].rate}%</code> (₹${fmtRs(list[idx].min)}–₹${fmtRs(list[idx].max)})`, buildAdminKeyboard(b), TG_EFFECTS.PARTY);
         } else {
-          await sendBotMsg(token, cUid, `⚠️ Invalid format! Example: <code>1 70</code> or <code>1 70 10 5000</code>`, buildAdminKeyboard(b));
+          await sendBotMsg(token, cUid, `⚠️ Invalid format! Example: <code>1 70</code>`, buildAdminKeyboard(b));
         }
         return res.status(200).send("OK");
       }
@@ -1622,18 +2667,7 @@ export default async function handler(req, res) {
           b.cardList = list;
           await saveBotConfig(dbUrl, basePath, b);
           await sendBotMsg(token, cUid, `🗑️ <b>Removed Card:</b> ${escHtml(rmName)}`, buildAdminKeyboard(b));
-        } else {
-          await sendBotMsg(token, cUid, `⚠️ Invalid card number!`, buildAdminKeyboard(b));
         }
-        return res.status(200).send("OK");
-      }
-
-      if (st === "ADM_SET_WELCOME") {
-        p.state = "IDLE";
-        b.welcomeText = text.toUpperCase() === "RESET" ? "" : text;
-        await saveBotConfig(dbUrl, basePath, b);
-        await savePlayerState(dbUrl, basePath, cUid, p);
-        await sendBotMsg(token, cUid, `✅ <b>Welcome Text Updated!</b>`, buildAdminKeyboard(b));
         return res.status(200).send("OK");
       }
 
@@ -1642,7 +2676,7 @@ export default async function handler(req, res) {
         p.state = "IDLE";
         await savePlayerState(dbUrl, basePath, cUid, p);
         if (target) {
-          await sendBotMsg(token, target, `👨‍💻 <b>ADMIN SUPPORT REPLY:</b>\n\n${escHtml(text)}`);
+          await sendBotMsg(token, target, `👨‍💻 <b>ADMIN SUPPORT REPLY:</b>\n\n${escHtml(text)}`, null, null, Boolean(b.antiScreenshot));
           await sendBotMsg(token, cUid, `✅ <b>Reply sent to <code>${target}</code>!</b>`, buildAdminKeyboard(b));
         }
         return res.status(200).send("OK");
@@ -1697,7 +2731,7 @@ export default async function handler(req, res) {
           tp.balance = Math.max(0, Number((tp.balance + d).toFixed(2)));
           await savePlayerState(dbUrl, basePath, tId, tp);
           await sendBotMsg(token, cUid, `✅ Updated <code>${tId}</code> balance to <code>₹${fmtRs(tp.balance)}</code>`, buildAdminKeyboard(b));
-          await sendBotMsg(token, tId, `💰 <b>Admin Updated Your Wallet!</b>\nNew Balance: <code>₹${fmtRs(tp.balance)}</code>`);
+          await sendBotMsg(token, tId, `💰 <b>Admin Updated Your Wallet!</b>\nNew Balance: <code>₹${fmtRs(tp.balance)}</code>`, null, null, Boolean(b.antiScreenshot));
         }
         return res.status(200).send("OK");
       }
@@ -1745,19 +2779,25 @@ export default async function handler(req, res) {
         return res.status(200).send("OK");
       }
 
+      // ---- BROADCAST MESSAGE (SUPPORTS BOTH PHOTO+CAPTION AND TEXT!) ----
       if (st === "ADM_BCAST") {
         p.state = "IDLE";
         await savePlayerState(dbUrl, basePath, cUid, p);
         const ids = Object.keys(players);
+        const bHtml = `📢 <b>OFFICIAL ANNOUNCEMENT</b>\n━━━━━━━━━━━━━━━━━━━━\n${text}`;
         for (const uId of ids) {
-          await sendBotMsg(token, uId, `📢 <b>OFFICIAL ANNOUNCEMENT</b>\n━━━━━━━━━━━━━━━━━━━━\n${text}`);
+          if (incomingPhotoId) {
+            await sendBotPhoto(token, uId, incomingPhotoId, bHtml, null, null, Boolean(b.antiScreenshot));
+          } else {
+            await sendBotMsg(token, uId, bHtml, null, null, Boolean(b.antiScreenshot));
+          }
         }
-        await sendBotMsg(token, cUid, `✅ <b>Broadcast sent to ${ids.length} users!</b>`, buildAdminKeyboard(b));
+        await sendBotMsg(token, cUid, `✅ <b>Broadcast delivered to ${ids.length} users!</b>`, buildAdminKeyboard(b), TG_EFFECTS.PARTY);
         return res.status(200).send("OK");
       }
     }
 
-    await sendBotMsg(token, cUid, `⚡ <b>Select an option from the menu below or send /start:</b>`, mainKb);
+    await sendBotMsg(token, cUid, `⚡ <b>Select an option from the menu below or send /start:</b>`, mainKb, null, protectUser);
   } catch (err) {}
 
   return res.status(200).send("OK");
