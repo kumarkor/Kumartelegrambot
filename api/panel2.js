@@ -123,7 +123,6 @@ async function resolveDmTarget(client, rawTarget) {
     try {
       return await client.getInputEntity(numId);
     } catch (e1) {
-      // Load recent dialogs to populate entity cache for numeric ID
       const dialogs = await client.getDialogs({ limit: 120 });
       for (let i = 0; i < dialogs.length; i++) {
         const d = dialogs[i];
@@ -393,7 +392,7 @@ async function joinSingleChannelWithAutoClean(client, rawUrl, isPrivate) {
   }
 }
 
-// C. NEW: BLOCK ALL BOTS IN AN ACCOUNT (LEAVES 0 BOTS UNBLOCKED!)
+// C. BLOCK ALL BOTS IN AN ACCOUNT (LEAVES 0 BOTS UNBLOCKED!)
 async function blockAllBotsOnAccount(client) {
   const dialogs = await client.getDialogs({ limit: 500 });
   const botDialogs = [];
@@ -444,14 +443,13 @@ async function blockAllBotsOnAccount(client) {
   };
 }
 
-// D. NEW: DELETE ALL OLD FOLDERS & CREATE 4 SUPER STYLISH FOLDERS (PERSON, CHANNEL, GROUP, BOT)
+// D. DELETE ALL OLD FOLDERS & CREATE 4 SUPER STYLISH FOLDERS (PERSON, CHANNEL, GROUP, BOT)
 async function buildSuperStylishFoldersOnAccount(client) {
   let deletedCount = 0;
   let createdCount = 0;
   const createdNames = [];
   const errors = [];
 
-  // 1. Fetch & Delete ALL existing custom folders
   try {
     const filtersRes = await client.invoke(new Api.messages.GetDialogFilters());
     const filtersArr = Array.isArray(filtersRes)
@@ -473,7 +471,6 @@ async function buildSuperStylishFoldersOnAccount(client) {
     errors.push("GetFilters: " + (getErr.message || "Error"));
   }
 
-  // 2. Create 4 Super Stylish Folders (Strictly <= 12 chars for Telegram limit!)
   const stylishFolders = [
     {
       id: 2,
@@ -521,7 +518,6 @@ async function buildSuperStylishFoldersOnAccount(client) {
     const cfg = stylishFolders[k];
     let saved = false;
 
-    // Try standard string title first (GramJS 2.22.2), fallback to TextWithEntities if newer layer
     try {
       const filterObj = new Api.DialogFilter({
         id: cfg.id,
@@ -585,7 +581,7 @@ async function buildSuperStylishFoldersOnAccount(client) {
   };
 }
 
-// E. 0-SECOND PRECISION FIRST-DM SNIPER EXECUTOR (WORKS FROM BOT, CRON & WEBSITE!)
+// E. ZERO-DRIFT PRECISION FIRST-DM SNIPER EXECUTOR (WORKS FROM BOT, CRON & WEBSITE!)
 async function executePrecisionFirstDm(allAccounts, defaultApi, job) {
   const target = String(job.target || "").trim();
   const messageText = String(job.message || "").trim();
@@ -600,7 +596,7 @@ async function executePrecisionFirstDm(allAccounts, defaultApi, job) {
     return { success: false, sent: 0, total: 0, logs: ["❌ Missing Account, Target or Message!"] };
   }
 
-  // Wait if fire time is > 6 seconds away (safe for up to 50s server hold)
+  // Wait if fire time is > 4.5s away (safe for up to 50s server hold)
   if (fireEpochMs > 0) {
     const preConnectAt = fireEpochMs - 4500;
     const initialWait = preConnectAt - Date.now();
@@ -782,7 +778,6 @@ async function handleCronSniperSweep(req, res) {
   const jobs = Object.values(rawJobs).filter(Boolean);
   const nowMs = Date.now();
 
-  // Pick any ARMED/SCHEDULED DM due within the next 52 seconds (or missed by up to 8s)
   const dueJobs = jobs.filter(function (j) {
     if (!j || j.status === "FIRING" || j.status === "FIRED") return false;
     const diff = Number(j.fireEpochMs || 0) - nowMs;
@@ -799,7 +794,6 @@ async function handleCronSniperSweep(req, res) {
 
   await Promise.allSettled(
     dueJobs.map(async function (job) {
-      // Atomic Firebase lock so Website + Cron NEVER double-send!
       job.status = "FIRING";
       await fbSet("panel2/scheduled_dms/" + job.id, job);
 
@@ -861,7 +855,6 @@ async function handleTelegramBotWebhook(req, res) {
       uState.unlocked = true;
       uState.step = "";
       await fbSet(statePath, uState);
-      // Save adminChatId so Cron & Website can send live reports straight to this chat!
       botCfg.adminChatId = chatId;
       await fbSet("panel2/bot_config", botCfg);
 
@@ -871,7 +864,7 @@ async function handleTelegramBotWebhook(req, res) {
         "👇 <b>Choose a module below:</b>\n" +
         "• <b>⏰ FIRST DM SNIPER</b> (Select ID ➔ Target ➔ Exact 0s Time)\n" +
         "• <b>🚀 ADVANCED REFER BOT</b> (Direct Link ➔ Auto Join + Claim + Contact + Mini-App)\n" +
-        "• <b>🚫 BLOCK ALL BOTS</b> (Select ID ➔ Blocks 100% Bots)\n" +
+        "• <b>🚫 BLOCK ALL BOTS</b> (Select ID ➔ Blocks all Bots)\n" +
         "• <b>📂 SUPER STYLISH FOLDERS</b> (Deletes Old ➔ Creates Person/Channel/Group/Bot)",
         BOT_MAIN_KB
       );
@@ -965,7 +958,7 @@ async function handleTelegramBotWebhook(req, res) {
     uState.step = "blockbots_pick_id";
     await fbSet(statePath, uState);
     await replyBot(
-      "🚫 <b>BLOCK ALL BOTS CLEANER</b>\n\n👇 <b>Select the ID where you want to BLOCK &amp; DELETE 100% of all bots (0 bots left):</b>",
+      "🚫 <b>BLOCK ALL BOTS CLEANER</b>\n\n👇 <b>Select the ID where you want to BLOCK &amp; DELETE all bots:</b>",
       buildAccountPickerKeyboard(allAccounts, true)
     );
     return res.status(200).json({ ok: true });
@@ -1076,7 +1069,6 @@ async function handleTelegramBotWebhook(req, res) {
     uState.step = "";
     await fbSet(statePath, uState);
 
-    // Instant DM
     if (text.toUpperCase().indexOf("NOW") !== -1) {
       await replyBot("⚡ <b>Firing Instant DM now...</b>", BOT_MAIN_KB);
       const resDm = await executePrecisionFirstDm(allAccounts, defaultApi, {
@@ -1092,7 +1084,6 @@ async function handleTelegramBotWebhook(req, res) {
       return res.status(200).json({ ok: true });
     }
 
-    // Parse HH:MM:SS in IST
     const tm = text.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
     if (!tm) {
       await replyBot("❌ Invalid Time! Use <code>HH:MM:SS</code> (e.g. <code>23:45:00</code>).", BOT_MAIN_KB);
@@ -1128,13 +1119,12 @@ async function handleTelegramBotWebhook(req, res) {
       status: "ARMED"
     };
 
-    // ENGINE A: If <= 50 seconds away, hold & fire DIRECTLY inside server right now (0 website needed!)
     if (diffMs <= 50000) {
       await replyBot(
         "🔥 <b>SNIPER ARMED — DIRECT SERVER HOLD!</b>\n" +
         "🎯 <b>Target:</b> <code>" + escapeHtml(dmTarget) + "</code>\n" +
         "⏰ <b>Firing in:</b> <code>" + (diffMs / 1000).toFixed(1) + "s</code> at exact <code>" + job.istTimeStr + ".000 IST</code>\n" +
-        "⚡ <i>Pre-connecting 4s early... Website open karaychi garaj nahi!</i>",
+        "⚡ <i>Pre-connecting 4.5s early... Website open karaychi garaj nahi!</i>",
         BOT_MAIN_KB
       );
       const execRes = await executePrecisionFirstDm(allAccounts, defaultApi, job);
@@ -1149,14 +1139,13 @@ async function handleTelegramBotWebhook(req, res) {
       return res.status(200).json({ ok: true });
     }
 
-    // ENGINE B: > 50 seconds away -> Save to Firebase for 24/7 Background Cron (/api/panel2?cron=1)
     await fbSet("panel2/scheduled_dms/" + job.id, job);
     await replyBot(
       "⏰ <b>EXACT-TIME FIRST-DM SCHEDULED!</b>\n\n" +
       "🎯 <b>Target:</b> <code>" + escapeHtml(dmTarget) + "</code>\n" +
       "🕒 <b>Exact Time (IST):</b> <code>" + job.istTimeStr + ".000</code>\n" +
       "📱 <b>Sender:</b> " + escapeHtml(uState.dmPickedLabel || "Selected ID") + "\n\n" +
-      "✅ <b>Auto-Fire Ready:</b> Your 1-min Cron (<code>/api/panel2?cron=1</code>) will pre-connect 4s early &amp; fire at exact <code>000ms</code> even when website is CLOSED! Live result will arrive here.",
+      "✅ <b>Auto-Fire Ready:</b> Your 1-min Cron (<code>/api/panel2?cron=1</code>) will pre-connect 4.5s early &amp; fire at exact <code>000ms</code> even when website is CLOSED! Live result will arrive here.",
       BOT_MAIN_KB
     );
     return res.status(200).json({ ok: true });
@@ -1305,7 +1294,7 @@ async function handleTelegramBotWebhook(req, res) {
       })
     );
 
-    await replyBot("🚫 <b>BLOCK ALL BOTS REPORT (0 BOTS LEFT):</b>\n\n" + reportLines.join("\n"), BOT_MAIN_KB);
+    await replyBot("🚫 <b>BLOCK ALL BOTS REPORT:</b>\n\n" + reportLines.join("\n"), BOT_MAIN_KB);
     return res.status(200).json({ ok: true });
   }
 
@@ -1639,7 +1628,7 @@ function renderPanel2UI() {
         <div class="logo-box">⚡</div>
         <div>
           <h1>KUMAR PANEL 2 • REFER, 0MS DM, BLOCK BOTS &amp; FOLDERS</h1>
-          <p>24/7 Cron First-DM Sniper • Advanced Refer • 100% Block All Bots • Super Stylish Folders • Direct Bot Controller</p>
+          <p>24/7 Cron First-DM Sniper • Advanced Refer • Block All Bots • Super Stylish Folders • Direct Bot Controller</p>
         </div>
       </div>
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
@@ -1823,14 +1812,14 @@ function renderPanel2UI() {
     </div>
 
     <!-- ====================================================================
-         TAB 3: BLOCK ALL BOTS (0 BOTS LEFT) & SUPER STYLISH FOLDERS
+         TAB 3: BLOCK ALL BOTS & SUPER STYLISH FOLDERS
          ==================================================================== -->
     <div id="pane-clean-folder" class="pane">
       <div class="grid-2">
         <!-- BLOCK ALL BOTS -->
         <div class="card" style="border-color:var(--danger);">
           <div class="card-head">
-            <div class="card-title" style="color:#fda4af;">🚫 BLOCK ALL BOTS (100% WIPE)</div>
+            <div class="card-title" style="color:#fda4af;">🚫 BLOCK ALL BOTS (FULL WIPE)</div>
             <span class="tag" style="border-color:var(--danger);color:#fda4af;">0 BOTS LEFT</span>
           </div>
           <div class="info-banner" style="border-color:var(--danger);">
@@ -1901,7 +1890,7 @@ function renderPanel2UI() {
             <span class="tag" style="border-color:var(--gold);color:#fde68a;">FREE CRON-JOB.ORG</span>
           </div>
           <div class="info-banner" style="border-color:var(--gold);">
-            To fire Timed First-DMs automatically <b>even when your phone &amp; website are completely closed</b>, paste this URL into <b>cron-job.org</b> (free) and set schedule to <b>Every 1 Minute</b>:
+            To fire Timed First-DMs automatically <b>even when your phone &amp; website are closed</b>, paste this URL into <b>cron-job.org</b> (free) and set schedule to <b>Every 1 Minute</b>:
           </div>
           <div class="field">
             <label>COPY THIS 24/7 AUTO-SNIPER CRON URL</label>
@@ -2368,7 +2357,7 @@ function renderPanel2UI() {
       document.getElementById("btn-block-all-bots").addEventListener("click", async function () {
         var phones = getDropdownOrChips("sel-blockbot-id");
         if (!phones.length) return toast("⚠️ Select at least 1 ID!", "#f43f5e");
-        if (!confirm("Block & Delete 100% of ALL Bots on " + phones.length + " selected ID(s)?")) return;
+        if (!confirm("Block & Delete ALL Bots on " + phones.length + " selected ID(s)?")) return;
 
         for (var i = 0; i < phones.length; i++) {
           logTerm("🚫 Blocking ALL Bots on <code>" + phones[i] + "</code>...");
@@ -2527,7 +2516,7 @@ async function handler(req, res) {
     const defaultApi = (await fbGet("panel/api_config")) || {};
     function findAcc(phone) { return allAccounts.find(function (a) { return a.phone === phone; }); }
 
-    // ---- NEW: BLOCK ALL BOTS API ----
+    // ---- BLOCK ALL BOTS API ----
     if (action === "block_all_bots") {
       const acc = findAcc(body.phone);
       if (!acc) return res.status(200).json({ success: false, error: "Account not found" });
@@ -2549,7 +2538,7 @@ async function handler(req, res) {
       }
     }
 
-    // ---- NEW: SUPER STYLISH FOLDERS API ----
+    // ---- SUPER STYLISH FOLDERS API ----
     if (action === "make_stylish_folders") {
       const acc = findAcc(body.phone);
       if (!acc) return res.status(200).json({ success: false, error: "Account not found" });
@@ -2823,7 +2812,6 @@ async function handler(req, res) {
     }
 
     if (action === "sniper_fire_dm") {
-      // Check atomic Firebase lock so Website + Cron never double-fire
       if (body.jobId) {
         const existing = await fbGet("panel2/scheduled_dms/" + body.jobId);
         if (existing && existing.status === "FIRING") {
