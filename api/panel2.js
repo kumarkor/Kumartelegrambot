@@ -79,7 +79,7 @@ function escapeHtml(str) {
 }
 
 // ============================================================================
-// 2. TELEGRAM CLIENT FACTORY & TARGET RESOLVERS
+// 2. TELEGRAM CLIENT FACTORY, SMART POLLING & DEEP ENTITY EXTRACTOR
 // ============================================================================
 async function loadAllAccounts() {
   let accounts = (await fbGet("panel/accounts")) || [];
@@ -117,7 +117,6 @@ async function resolveDmTarget(client, rawTarget) {
     clean = clean.split("t.me/")[1].split("?")[0].split("/")[0].trim();
   }
 
-  // Case 1: Pure numeric User ID (e.g. 7335163273)
   if (/^\d{5,15}$/.test(clean)) {
     const numId = Number(clean);
     try {
@@ -131,11 +130,10 @@ async function resolveDmTarget(client, rawTarget) {
           return d.inputEntity || d.entity;
         }
       }
-      throw new Error("Numeric User ID " + clean + " not in recent chats. Use @username or message them once first.");
+      throw new Error("Numeric User ID " + clean + " not in recent chats. Use @username or message once first.");
     }
   }
 
-  // Case 2: @username or plain username or phone
   const lookup = clean.startsWith("+") ? clean : clean.replace(/^@/, "");
   return await client.getInputEntity(lookup);
 }
@@ -169,6 +167,11 @@ function parseReferBotLink(rawInput) {
   return { botUser: botUser, appShortName: appShortName, startParam: startParam };
 }
 
+function isAddlistUrl(url) {
+  const u = String(url || "").trim();
+  return /t\.me\/addlist\/[A-Za-z0-9_-]+/i.test(u);
+}
+
 function isPrivateInviteUrl(url) {
   const u = String(url || "").trim();
   return (
@@ -179,14 +182,15 @@ function isPrivateInviteUrl(url) {
   );
 }
 
-function isPublicChannelUrl(url) {
+function isPublicChannelUrl(url, currentBotUser) {
   const u = String(url || "").trim();
-  if (isPrivateInviteUrl(u)) return false;
-  const m = u.match(/(?:t\.me|telegram\.me)\/([A-Za-z0-9_]{4,})(?:\/?\?.*|\/)?$/i);
+  if (isPrivateInviteUrl(u) || isAddlistUrl(u)) return false;
+  const m = u.match(/(?:t\.me|telegram\.me)\/(?:s\/)?([A-Za-z0-9_]{4,})(?:\/?\?.*|\/\d+|\/)?$/i);
   if (!m) return false;
   const uname = m[1].toLowerCase();
-  if (uname === "addlist" || uname === "share" || uname === "proxy" || uname === "socks") return false;
+  if (uname === "addlist" || uname === "share" || uname === "proxy" || uname === "socks" || uname === "c") return false;
   if (uname.endsWith("bot")) return false;
+  if (currentBotUser && uname === String(currentBotUser).toLowerCase().replace("@", "")) return false;
   return true;
 }
 
@@ -198,90 +202,214 @@ function isMiniAppButton(btn) {
   if (cls.indexOf("WebView") !== -1) return true;
   if (url.indexOf("startapp=") !== -1) return true;
   if (/t\.me\/[A-Za-z0-9_]+bot\/[A-Za-z0-9_]+/i.test(url)) return true;
-  if (url && !url.includes("t.me/") && /verify|open|app|start|claim/i.test(txt)) return true;
+  if (url && !url.includes("t.me/") && !url.includes("telegram.me/") && /verify|open|app|start|claim|web|check|human|captcha/i.test(txt)) {
+    return true;
+  }
   return false;
 }
 
-function extractMessageControls(msg) {
-  const inlineButtons = [];
-  const publicChannels = [];
-  const privateChannels = [];
-  const miniAppButtons = [];
-  let hasContactShareButton = false;
-  let contactShareText = "";
+// SMART POLLING: Waits 0.7s to 10s until bot sends a NEW message OR edits the clicked message!
+async function waitForBotReply(client, botEntity, prevMaxMsgId, watchedMsgId, prevEditDate, prevWatchedText, maxWaitMs) {
+  const deadline = Date.now() + (maxWaitMs || 10000);
+  let latestMsgs = [];
 
-  if (!msg || !msg.replyMarkup) {
-    return {
-      inlineButtons: inlineButtons,
-      publicChannels: publicChannels,
-      privateChannels: privateChannels,
-      miniAppButtons: miniAppButtons,
-      hasContactShareButton: false,
-      contactShareText: ""
-    };
-  }
+  while (Date.now() < deadline) {
+    await sleepMs(700);
+    try {
+      latestMsgs = await client.getMessages(botEntity, { limit: 6 });
+    } catch (e) {
+      continue;
+    }
+    if (!latestMsgs || !latestMsgs.length) continue;
 
-  const rmClass = String(msg.replyMarkup.className || "");
-  const rows = Array.isArray(msg.replyMarkup.rows) ? msg.replyMarkup.rows : [];
-  let flatIdx = 0;
+    // 1. Check for ANY brand-new incoming message from the bot
+    const newIncoming = latestMsgs.filter(function (m) {
+      return m && !m.out && Number(m.id) > Number(prevMaxMsgId || 0);
+    });
+    if (newIncoming.length > 0) {
+      // Wait 550ms extra in case bot sends 2 quick messages back-to-back
+      await sleepMs(550);
+      try {
+        latestMsgs = await client.getMessages(botEntity, { limit: 6 });
+      } catch (e) {}
+      return {
+        gotReply: true,
+        replyType: "NEW_MESSAGE",
+        messages: latestMsgs
+      };
+    }
 
-  for (let r = 0; r < rows.length; r++) {
-    const btns = Array.isArray(rows[r].buttons) ? rows[r].buttons : [];
-    for (let b = 0; b < btns.length; b++) {
-      const btn = btns[b];
-      if (!btn) continue;
-      const cls = String(btn.className || "");
-      const txt = String(btn.text || "");
-      const url = String(btn.url || "");
-
-      if (
-        cls === "KeyboardButtonRequestPhone" ||
-        (rmClass === "ReplyKeyboardMarkup" && /contact|phone|number|share.*mobile/i.test(txt))
-      ) {
-        hasContactShareButton = true;
-        contactShareText = txt || "Share Contact";
-        continue;
-      }
-
-      if (rmClass === "ReplyInlineMarkup" || url || btn.data || cls.indexOf("WebView") !== -1) {
-        flatIdx++;
-        const info = {
-          index: flatIdx,
-          text: txt || ("Button #" + flatIdx),
-          url: url,
-          hasData: Boolean(btn.data),
-          dataHex: btn.data ? Buffer.from(btn.data).toString("hex") : "",
-          className: cls,
-          isMiniApp: isMiniAppButton(btn)
-        };
-        inlineButtons.push(info);
-
-        if (isPrivateInviteUrl(url)) {
-          privateChannels.push({ text: info.text, url: url, type: "PRIVATE" });
-        } else if (isPublicChannelUrl(url)) {
-          publicChannels.push({ text: info.text, url: url, type: "PUBLIC" });
-        } else if (info.isMiniApp) {
-          miniAppButtons.push(info);
+    // 2. Check if bot EDITED the message whose button we clicked
+    if (watchedMsgId) {
+      const watched = latestMsgs.find(function (m) { return m && Number(m.id) === Number(watchedMsgId); });
+      if (watched) {
+        const curEdit = Number(watched.editDate || 0);
+        const curText = String(watched.message || "");
+        if ((prevEditDate !== null && curEdit > prevEditDate) || (prevWatchedText !== null && curText !== prevWatchedText)) {
+          return {
+            gotReply: true,
+            replyType: "EDITED_MESSAGE",
+            messages: latestMsgs
+          };
         }
       }
     }
   }
 
-  const msgTxt = String(msg.message || "");
-  const linkMatches = msgTxt.match(/https?:\/\/t\.me\/[^\s<>"')]+/gi) || [];
-  for (let i = 0; i < linkMatches.length; i++) {
-    const u = linkMatches[i];
-    if (isPrivateInviteUrl(u) && !privateChannels.some(function (x) { return x.url === u; })) {
-      privateChannels.push({ text: "Text Link", url: u, type: "PRIVATE" });
-    } else if (isPublicChannelUrl(u) && !publicChannels.some(function (x) { return x.url === u; })) {
-      publicChannels.push({ text: "Text Link", url: u, type: "PUBLIC" });
+  return {
+    gotReply: false,
+    replyType: "TIMEOUT",
+    messages: latestMsgs
+  };
+}
+
+// DEEP EXTRACTOR: Extracts Inline Buttons, Reply Buttons, Contact Share, Mini-Apps,
+// Plain URLs, @channel mentions, AND hidden blue hyperlinks (MessageEntityTextUrl)!
+function extractDeepStateFromMessages(msgs, currentBotUser) {
+  const incomingMsgs = (msgs || []).filter(function (m) { return m && !m.out; });
+  const topMsg = incomingMsgs[0] || (msgs && msgs[0]) || null;
+
+  const inlineButtons = [];
+  const replyButtons = [];
+  const publicChannels = [];
+  const privateChannels = [];
+  const addlistLinks = [];
+  const miniAppButtons = [];
+  let hasContactShareButton = false;
+  let contactShareText = "";
+  let primaryBtnMsgId = topMsg ? topMsg.id : 0;
+  let primaryEditDate = topMsg ? Number(topMsg.editDate || 0) : 0;
+
+  const seenUrls = {};
+
+  function registerLink(rawUrl, label) {
+    const u = String(rawUrl || "").trim().replace(/[),.;]+$/, "");
+    if (!u) return;
+    const norm = u.toLowerCase();
+    if (seenUrls[norm]) return;
+
+    if (isAddlistUrl(u)) {
+      seenUrls[norm] = true;
+      addlistLinks.push({ text: label || "Folder List", url: u, type: "ADDLIST" });
+    } else if (isPrivateInviteUrl(u)) {
+      seenUrls[norm] = true;
+      privateChannels.push({ text: label || "Private Channel", url: u, type: "PRIVATE" });
+    } else if (isPublicChannelUrl(u, currentBotUser)) {
+      seenUrls[norm] = true;
+      publicChannels.push({ text: label || "Public Channel", url: u, type: "PUBLIC" });
+    }
+  }
+
+  // Inspect latest 3 incoming bot messages (newest first)
+  const scanCount = Math.min(3, incomingMsgs.length);
+  const combinedTexts = [];
+
+  for (let mIdx = 0; mIdx < scanCount; mIdx++) {
+    const msg = incomingMsgs[mIdx];
+    const msgTxt = String(msg.message || "");
+    if (msgTxt) {
+      combinedTexts.push("[Msg#" + msg.id + "]: " + msgTxt);
+    }
+
+    // A. Extract hidden blue hyperlink entities (MessageEntityTextUrl / MessageEntityUrl)!
+    const entities = Array.isArray(msg.entities) ? msg.entities : [];
+    for (let eIdx = 0; eIdx < entities.length; eIdx++) {
+      const ent = entities[eIdx];
+      if (!ent) continue;
+      if (ent.url) {
+        const label = msgTxt.substr(ent.offset || 0, ent.length || 30).trim();
+        registerLink(ent.url, label || "Hidden Link");
+      } else if (String(ent.className || "").indexOf("Url") !== -1) {
+        const subUrl = msgTxt.substr(ent.offset || 0, ent.length || 0).trim();
+        if (subUrl) registerLink(subUrl.startsWith("http") ? subUrl : "https://" + subUrl, "Text URL");
+      }
+    }
+
+    // B. Extract plain text https://t.me/... links & @channel mentions (only from newest 2 msgs)
+    if (mIdx < 2) {
+      const plainLinks = msgTxt.match(/https?:\/\/(?:t\.me|telegram\.me)\/[^\s<>"')]+/gi) || [];
+      for (let pl = 0; pl < plainLinks.length; pl++) {
+        registerLink(plainLinks[pl], "Text Link");
+      }
+      const atMentions = msgTxt.match(/@([A-Za-z0-9_]{5,32})/g) || [];
+      for (let am = 0; am < atMentions.length; am++) {
+        const uname = atMentions[am].replace("@", "");
+        if (!uname.toLowerCase().endsWith("bot") && (!currentBotUser || uname.toLowerCase() !== currentBotUser.toLowerCase())) {
+          registerLink("https://t.me/" + uname, atMentions[am]);
+        }
+      }
+    }
+
+    // C. Extract ReplyKeyboard & InlineKeyboard Buttons
+    if (msg.replyMarkup) {
+      const rmClass = String(msg.replyMarkup.className || "");
+      const rows = Array.isArray(msg.replyMarkup.rows) ? msg.replyMarkup.rows : [];
+
+      for (let r = 0; r < rows.length; r++) {
+        const btns = Array.isArray(rows[r].buttons) ? rows[r].buttons : [];
+        for (let b = 0; b < btns.length; b++) {
+          const btn = btns[b];
+          if (!btn) continue;
+          const cls = String(btn.className || "");
+          const txt = String(btn.text || "");
+          const url = String(btn.url || "");
+
+          if (
+            cls === "KeyboardButtonRequestPhone" ||
+            (rmClass === "ReplyKeyboardMarkup" && /contact|phone|number|share.*mobile/i.test(txt))
+          ) {
+            hasContactShareButton = true;
+            contactShareText = txt || "Share Contact";
+            continue;
+          }
+
+          if (rmClass === "ReplyKeyboardMarkup" && mIdx === 0) {
+            if (txt) replyButtons.push(txt);
+            continue;
+          }
+
+          if (rmClass === "ReplyInlineMarkup" || url || btn.data || cls.indexOf("WebView") !== -1) {
+            // Capture inline buttons from the newest message that actually has inline buttons
+            if (inlineButtons.length === 0 || msg.id === primaryBtnMsgId) {
+              if (inlineButtons.length === 0) {
+                primaryBtnMsgId = msg.id;
+                primaryEditDate = Number(msg.editDate || 0);
+              }
+              const flatIdx = inlineButtons.length + 1;
+              const info = {
+                index: flatIdx,
+                msgId: msg.id,
+                text: txt || ("Button #" + flatIdx),
+                url: url,
+                hasData: Boolean(btn.data),
+                dataHex: btn.data ? Buffer.from(btn.data).toString("hex") : "",
+                className: cls,
+                isMiniApp: isMiniAppButton(btn)
+              };
+              inlineButtons.push(info);
+              if (url) registerLink(url, info.text);
+              if (info.isMiniApp) miniAppButtons.push(info);
+            } else if (url && mIdx < 2) {
+              // Still harvest channel URLs from second-newest message if present
+              registerLink(url, txt || "Join");
+            }
+          }
+        }
+      }
     }
   }
 
   return {
+    latestMsgId: topMsg ? Number(topMsg.id) : 0,
+    primaryBtnMsgId: primaryBtnMsgId,
+    primaryEditDate: primaryEditDate,
+    latestText: topMsg ? String(topMsg.message || "") : "",
+    combinedText: combinedTexts.join("\n\n").substring(0, 2200),
     inlineButtons: inlineButtons,
+    replyButtons: replyButtons,
     publicChannels: publicChannels,
     privateChannels: privateChannels,
+    addlistLinks: addlistLinks,
     miniAppButtons: miniAppButtons,
     hasContactShareButton: hasContactShareButton,
     contactShareText: contactShareText
@@ -289,10 +417,218 @@ function extractMessageControls(msg) {
 }
 
 // ============================================================================
-// 3. CORE AUTOMATION ENGINES (OLDEST 50 CLEANER, BLOCK ALL BOTS, SUPER FOLDERS, 0MS SNIPER)
+// 3. GEMINI AI DECISION BRAIN (READS BOT REPLY & DECIDES EXACT NEXT STEP!)
+// ============================================================================
+async function askGeminiNextStep(aiConfig, statePacket) {
+  const apiKey = String((aiConfig && aiConfig.apiKey) || "").trim();
+  const model = String((aiConfig && aiConfig.model) || "gemini-2.5-flash").trim();
+
+  // Built-in Smart Rule Fallback (Used when no Gemini Key or if Gemini fails)
+  function ruleFallback(reasonPrefix) {
+    const unjoinedPub = statePacket.unjoinedPublicCount || 0;
+    const unjoinedPriv = statePacket.unjoinedPrivateCount || 0;
+    const unjoinedAddlist = statePacket.unjoinedAddlistCount || 0;
+    const lowerText = String(statePacket.latestText || "").toLowerCase();
+    const cbAlert = String(statePacket.callbackAlert || "").toLowerCase();
+    const fullCheck = lowerText + " " + cbAlert;
+
+    if (unjoinedPub > 0 || unjoinedPriv > 0 || unjoinedAddlist > 0) {
+      return {
+        usedAi: false,
+        understanding: (reasonPrefix ? reasonPrefix + " | " : "") + "Bot requires joining " + (unjoinedPub + unjoinedPriv + unjoinedAddlist) + " channel(s).",
+        nextAction: "JOIN_CHANNELS",
+        buttonIndex: 0,
+        replyText: ""
+      };
+    }
+
+    if (statePacket.hasContactShareButton && !statePacket.contactAlreadyShared) {
+      return {
+        usedAi: false,
+        understanding: "Bot is asking to share phone contact from main menu.",
+        nextAction: "SHARE_CONTACT",
+        buttonIndex: 0,
+        replyText: ""
+      };
+    }
+
+    if (statePacket.miniAppButtons && statePacket.miniAppButtons.length > 0 && !statePacket.miniAppAlreadyOpened) {
+      const ma = statePacket.miniAppButtons[statePacket.miniAppButtons.length - 1];
+      return {
+        usedAi: false,
+        understanding: "Bot sent Verification Mini-App button [" + ma.text + "].",
+        nextAction: "OPEN_MINIAPP",
+        buttonIndex: ma.index,
+        replyText: ""
+      };
+    }
+
+    // Check if referral / main menu is clearly completed
+    if (
+      /refer.*success|congratulations|welcome.*menu|your balance|withdraw|main menu|refer & earn|invite friends|account verified|already verified/i.test(lowerText) &&
+      !/must join|join all|join our channels|verify first|not joined|please join/i.test(lowerText)
+    ) {
+      return {
+        usedAi: false,
+        understanding: "Bot reached Main Menu / Referral Verified!",
+        nextAction: "DONE",
+        buttonIndex: 0,
+        replyText: ""
+      };
+    }
+
+    // Check for Claim / Joined / Verify / Check inline callback button
+    const btns = statePacket.inlineButtons || [];
+    if (btns.length > 0) {
+      let targetBtn = null;
+      for (let i = btns.length - 1; i >= 0; i--) {
+        if (btns[i].hasData && /claim|joined|verify|check|continue|confirm|done|next|unlock/i.test(btns[i].text)) {
+          targetBtn = btns[i];
+          break;
+        }
+      }
+      if (!targetBtn) {
+        const last = btns[btns.length - 1];
+        if (last && last.hasData) targetBtn = last;
+      }
+      if (targetBtn) {
+        return {
+          usedAi: false,
+          understanding: "Clicking inline action button [" + targetBtn.text + "].",
+          nextAction: "CLICK_INLINE",
+          buttonIndex: targetBtn.index,
+          replyText: ""
+        };
+      }
+    }
+
+    // Check reply keyboard buttons for Claim / Joined / Verify
+    const rBtns = statePacket.replyButtons || [];
+    for (let r = 0; r < rBtns.length; r++) {
+      if (/claim|joined|verify|check|continue|bonus|start/i.test(rBtns[r])) {
+        return {
+          usedAi: false,
+          understanding: "Pressing main menu button [" + rBtns[r] + "].",
+          nextAction: "CLICK_REPLY_BTN",
+          buttonIndex: 0,
+          replyText: rBtns[r]
+        };
+      }
+    }
+
+    if (/must join|not joined|join all/i.test(fullCheck)) {
+      return {
+        usedAi: false,
+        understanding: "Bot says channels are still missing.",
+        nextAction: "DONE",
+        buttonIndex: 0,
+        replyText: ""
+      };
+    }
+
+    return {
+      usedAi: false,
+      understanding: "No more pending tasks detected.",
+      nextAction: "DONE",
+      buttonIndex: 0,
+      replyText: ""
+    };
+  }
+
+  if (!apiKey) {
+    return ruleFallback("");
+  }
+
+  const promptText =
+    "You are an autonomous Telegram Bot Referral Verification Agent.\n" +
+    "Read the Telegram bot's latest reply, callback alert, buttons, and unjoined channels count, then decide the SINGLE BEST NEXT ACTION.\n\n" +
+    "STATE:\n" +
+    "- Latest Bot Message: " + JSON.stringify(statePacket.latestText || "") + "\n" +
+    "- Recent Bot Context: " + JSON.stringify((statePacket.combinedText || "").substring(0, 1200)) + "\n" +
+    "- Last Callback Alert Toast: " + JSON.stringify(statePacket.callbackAlert || "") + "\n" +
+    "- Unjoined Public Channels Count: " + (statePacket.unjoinedPublicCount || 0) + "\n" +
+    "- Unjoined Private/Request Channels Count: " + (statePacket.unjoinedPrivateCount || 0) + "\n" +
+    "- Unjoined Addlist Folder Links Count: " + (statePacket.unjoinedAddlistCount || 0) + "\n" +
+    "- Inline Buttons: " + JSON.stringify((statePacket.inlineButtons || []).map(function (b) {
+      return { index: b.index, text: b.text, hasData: b.hasData, isMiniApp: b.isMiniApp, hasUrl: Boolean(b.url) };
+    })) + "\n" +
+    "- Reply Keyboard Buttons: " + JSON.stringify(statePacket.replyButtons || []) + "\n" +
+    "- Has Contact Share Button: " + Boolean(statePacket.hasContactShareButton) + " (Already Shared: " + Boolean(statePacket.contactAlreadyShared) + ")\n" +
+    "- Has Mini-App Verification Button: " + Boolean(statePacket.miniAppButtons && statePacket.miniAppButtons.length > 0) + " (Already Opened: " + Boolean(statePacket.miniAppAlreadyOpened) + ")\n" +
+    "- Round Number: " + (statePacket.round || 1) + "\n" +
+    "- Previous Actions Taken: " + JSON.stringify(statePacket.history || []) + "\n\n" +
+    "RULES:\n" +
+    "1. If Unjoined Public, Private, or Addlist Channels > 0, choose JOIN_CHANNELS.\n" +
+    "2. If all channels are joined and bot asks to click Claim / Joined / Verify / Check inline button, choose CLICK_INLINE with its exact 1-based buttonIndex.\n" +
+    "3. If bot asks to share phone/contact and Contact Share Button is true and not already shared, choose SHARE_CONTACT.\n" +
+    "4. If bot asks to open a Mini-App / WebApp for verification and not already opened, choose OPEN_MINIAPP with its buttonIndex.\n" +
+    "5. If bot asks a simple math captcha (e.g. '5 + 4 = ?') or asks to type a specific word/code, choose SEND_TEXT and put the exact answer in replyText.\n" +
+    "6. If bot asks to press a Reply Keyboard button (like '✅ Joined' or '🎁 Claim'), choose CLICK_REPLY_BTN with replyText.\n" +
+    "7. If referral is complete, user is verified, or Main Menu (Balance/Withdraw/Refer) is shown, choose DONE.\n\n" +
+    "Return ONLY valid JSON with no markdown:\n" +
+    '{"understanding":"short 1-line summary of what bot said","nextAction":"JOIN_CHANNELS|CLICK_INLINE|CLICK_REPLY_BTN|SHARE_CONTACT|OPEN_MINIAPP|SEND_TEXT|DONE","buttonIndex":0,"replyText":""}';
+
+  try {
+    const endpoint =
+      "https://generativelanguage.googleapis.com/v1beta/models/" +
+      encodeURIComponent(model) +
+      ":generateContent?key=" +
+      encodeURIComponent(apiKey);
+
+    const r = await withTimeout(
+      fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: promptText }] }],
+          generationConfig: { temperature: 0.1, maxOutputTokens: 250 }
+        })
+      }),
+      8500,
+      "Gemini API timed out"
+    );
+
+    if (!r.ok) {
+      return ruleFallback("Gemini HTTP " + r.status);
+    }
+
+    const data = await r.json();
+    const rawOut =
+      data &&
+      data.candidates &&
+      data.candidates[0] &&
+      data.candidates[0].content &&
+      data.candidates[0].content.parts &&
+      data.candidates[0].content.parts[0] &&
+      data.candidates[0].content.parts[0].text;
+
+    if (!rawOut) return ruleFallback("Empty Gemini reply");
+
+    const cleanedJson = rawOut
+      .replace(/```json/gi, "")
+      .replace(/```/g, "")
+      .trim();
+
+    const jsonMatch = cleanedJson.match(/\{[\s\S]*\}/);
+    const parsed = JSON.parse(jsonMatch ? jsonMatch[0] : cleanedJson);
+
+    return {
+      usedAi: true,
+      model: model,
+      understanding: String(parsed.understanding || "AI analyzed bot reply"),
+      nextAction: String(parsed.nextAction || "DONE").toUpperCase(),
+      buttonIndex: Number(parsed.buttonIndex || 0),
+      replyText: String(parsed.replyText || "")
+    };
+  } catch (err) {
+    return ruleFallback("AI Fallback: " + (err.message || "Parse err"));
+  }
+}
+
+// ============================================================================
+// 4. CORE AUTOMATION ENGINES (OLDEST 50, JOIN + ADDLIST, BLOCK ALL BOTS, FOLDERS, 0MS SNIPER)
 // ============================================================================
 
-// A. Leave Oldest 50 Inactive Channels
 async function leaveOldestChannels(client, countToLeave) {
   const limitTarget = Math.max(1, Math.min(80, parseInt(countToLeave, 10) || 50));
   const dialogs = await client.getDialogs({ limit: 450 });
@@ -339,11 +675,21 @@ async function leaveOldestChannels(client, countToLeave) {
   return { totalScanned: candidates.length, leftCount: leftCount, failedCount: failedCount };
 }
 
-// B. Join Single Channel with Auto-Clean Oldest 50 on CHANNELS_TOO_MUCH
 async function joinSingleChannelWithAutoClean(client, rawUrl, isPrivate) {
   const url = String(rawUrl || "").trim();
 
   async function attemptJoin() {
+    // Support Telegram Folder Addlists (t.me/addlist/SLUG)
+    if (isAddlistUrl(url) && Api.chatlists && Api.chatlists.CheckChatlistInvite) {
+      const slug = url.split("addlist/")[1].split("?")[0].replace(/\//g, "").trim();
+      const chk = await client.invoke(new Api.chatlists.CheckChatlistInvite({ slug: slug }));
+      if (chk && chk.peers && chk.peers.length > 0) {
+        await client.invoke(new Api.chatlists.JoinChatlistInvite({ slug: slug, peers: chk.peers }));
+        return { joined: true, status: "JOINED_ADDLIST (" + chk.peers.length + ")" };
+      }
+      return { joined: true, status: "ADDLIST_ALREADY_JOINED" };
+    }
+
     if (isPrivate || isPrivateInviteUrl(url)) {
       const hash = url
         .split("joinchat/").pop()
@@ -362,7 +708,7 @@ async function joinSingleChannelWithAutoClean(client, rawUrl, isPrivate) {
       }
     } else {
       const cleanUser = url
-        .replace(/^https?:\/\/(t\.me|telegram\.me)\//i, "")
+        .replace(/^https?:\/\/(t\.me|telegram\.me)\/(?:s\/)?/i, "")
         .replace("@", "")
         .split("?")[0]
         .split("/")[0]
@@ -392,7 +738,6 @@ async function joinSingleChannelWithAutoClean(client, rawUrl, isPrivate) {
   }
 }
 
-// C. BLOCK ALL BOTS IN AN ACCOUNT (LEAVES 0 BOTS UNBLOCKED!)
 async function blockAllBotsOnAccount(client) {
   const dialogs = await client.getDialogs({ limit: 500 });
   const botDialogs = [];
@@ -406,7 +751,6 @@ async function blockAllBotsOnAccount(client) {
 
   let blockedCount = 0;
   let failedCount = 0;
-  const blockedNames = [];
   const errors = [];
 
   for (let j = 0; j < botDialogs.length; j++) {
@@ -418,15 +762,10 @@ async function blockAllBotsOnAccount(client) {
       await client.invoke(new Api.contacts.Block({ id: peer }));
       try {
         await client.invoke(
-          new Api.messages.DeleteHistory({
-            peer: peer,
-            maxId: 0,
-            revoke: true
-          })
+          new Api.messages.DeleteHistory({ peer: peer, maxId: 0, revoke: true })
         );
       } catch (delErr) {}
       blockedCount++;
-      if (blockedNames.length < 10) blockedNames.push(bName);
       await sleepMs(120);
     } catch (e) {
       failedCount++;
@@ -438,12 +777,10 @@ async function blockAllBotsOnAccount(client) {
     totalBotsFound: botDialogs.length,
     blockedCount: blockedCount,
     failedCount: failedCount,
-    blockedNames: blockedNames,
     errors: errors
   };
 }
 
-// D. DELETE ALL OLD FOLDERS & CREATE 4 SUPER STYLISH FOLDERS (PERSON, CHANNEL, GROUP, BOT)
 async function buildSuperStylishFoldersOnAccount(client) {
   let deletedCount = 0;
   let createdCount = 0;
@@ -472,52 +809,15 @@ async function buildSuperStylishFoldersOnAccount(client) {
   }
 
   const stylishFolders = [
-    {
-      id: 2,
-      title: "★ ᴘᴇʀꜱᴏɴ",
-      emoticon: "👤",
-      contacts: true,
-      nonContacts: true,
-      groups: false,
-      broadcasts: false,
-      bots: false
-    },
-    {
-      id: 3,
-      title: "★ ᴄʜᴀɴɴᴇʟ",
-      emoticon: "📢",
-      contacts: false,
-      nonContacts: false,
-      groups: false,
-      broadcasts: true,
-      bots: false
-    },
-    {
-      id: 4,
-      title: "★ ɢʀᴏᴜᴘꜱ",
-      emoticon: "👥",
-      contacts: false,
-      nonContacts: false,
-      groups: true,
-      broadcasts: false,
-      bots: false
-    },
-    {
-      id: 5,
-      title: "★ ʙᴏᴛꜱ",
-      emoticon: "🤖",
-      contacts: false,
-      nonContacts: false,
-      groups: false,
-      broadcasts: false,
-      bots: true
-    }
+    { id: 2, title: "★ ᴘᴇʀꜱᴏɴ", emoticon: "👤", contacts: true, nonContacts: true, groups: false, broadcasts: false, bots: false },
+    { id: 3, title: "★ ᴄʜᴀɴɴᴇʟ", emoticon: "📢", contacts: false, nonContacts: false, groups: false, broadcasts: true, bots: false },
+    { id: 4, title: "★ ɢʀᴏᴜᴘꜱ", emoticon: "👥", contacts: false, nonContacts: false, groups: true, broadcasts: false, bots: false },
+    { id: 5, title: "★ ʙᴏᴛꜱ", emoticon: "🤖", contacts: false, nonContacts: false, groups: false, broadcasts: false, bots: true }
   ];
 
   for (let k = 0; k < stylishFolders.length; k++) {
     const cfg = stylishFolders[k];
     let saved = false;
-
     try {
       const filterObj = new Api.DialogFilter({
         id: cfg.id,
@@ -565,7 +865,6 @@ async function buildSuperStylishFoldersOnAccount(client) {
         errors.push(cfg.title + ": " + (e1.message || "Create failed"));
       }
     }
-
     if (saved) {
       createdCount++;
       createdNames.push(cfg.emoticon + " " + cfg.title);
@@ -573,15 +872,76 @@ async function buildSuperStylishFoldersOnAccount(client) {
     await sleepMs(180);
   }
 
-  return {
-    deletedCount: deletedCount,
-    createdCount: createdCount,
-    createdNames: createdNames,
-    errors: errors
-  };
+  return { deletedCount: deletedCount, createdCount: createdCount, createdNames: createdNames, errors: errors };
 }
 
-// E. ZERO-DRIFT PRECISION FIRST-DM SNIPER EXECUTOR (WORKS FROM BOT, CRON & WEBSITE!)
+// Get REAL Signed Telegram Mini-App WebView URL (with tgWebAppData!)
+async function fetchRealMiniAppWebViewUrl(client, botEntity, appShortName, startParam, maBtn) {
+  let webViewUrl = "";
+
+  // 1. Direct App ShortName WebView (t.me/Bot/app?startapp=...)
+  if (appShortName && Api.messages.RequestAppWebView && Api.InputBotAppShortName) {
+    try {
+      const r1 = await client.invoke(new Api.messages.RequestAppWebView({
+        peer: botEntity,
+        app: new Api.InputBotAppShortName({ botId: botEntity, shortName: appShortName }),
+        startParam: startParam || undefined,
+        platform: "android",
+        writeAllowed: true
+      }));
+      if (r1 && r1.url) webViewUrl = r1.url;
+    } catch (e) {}
+  }
+
+  // 2. RequestWebView with Mini-App button URL
+  if (!webViewUrl) {
+    try {
+      const r2 = await client.invoke(new Api.messages.RequestWebView({
+        peer: botEntity,
+        bot: botEntity,
+        platform: "android",
+        fromBotMenu: !maBtn || !maBtn.url,
+        url: (maBtn && maBtn.url) ? maBtn.url : undefined,
+        startParam: startParam || undefined
+      }));
+      if (r2 && r2.url) webViewUrl = r2.url;
+    } catch (e) {}
+  }
+
+  // 3. RequestSimpleWebView fallback
+  if (!webViewUrl && maBtn && maBtn.url && Api.messages.RequestSimpleWebView) {
+    try {
+      const rSimple = await client.invoke(new Api.messages.RequestSimpleWebView({
+        bot: botEntity,
+        url: maBtn.url,
+        platform: "android"
+      }));
+      if (rSimple && rSimple.url) webViewUrl = rSimple.url;
+    } catch (e) {}
+  }
+
+  // 4. RequestMainWebView fallback
+  if (!webViewUrl && Api.messages.RequestMainWebView) {
+    try {
+      const r3 = await client.invoke(new Api.messages.RequestMainWebView({
+        peer: botEntity,
+        bot: botEntity,
+        platform: "android",
+        startParam: startParam || undefined
+      }));
+      if (r3 && r3.url) webViewUrl = r3.url;
+    } catch (e) {}
+  }
+
+  // 5. Fallback if button itself has a direct https URL
+  if (!webViewUrl && maBtn && maBtn.url && maBtn.url.startsWith("http")) {
+    webViewUrl = maBtn.url;
+  }
+
+  return webViewUrl;
+}
+
+// ZERO-DRIFT PRECISION FIRST-DM SNIPER EXECUTOR
 async function executePrecisionFirstDm(allAccounts, defaultApi, job) {
   const target = String(job.target || "").trim();
   const messageText = String(job.message || "").trim();
@@ -596,7 +956,6 @@ async function executePrecisionFirstDm(allAccounts, defaultApi, job) {
     return { success: false, sent: 0, total: 0, logs: ["❌ Missing Account, Target or Message!"] };
   }
 
-  // Wait if fire time is > 4.5s away (safe for up to 50s server hold)
   if (fireEpochMs > 0) {
     const preConnectAt = fireEpochMs - 4500;
     const initialWait = preConnectAt - Date.now();
@@ -605,7 +964,6 @@ async function executePrecisionFirstDm(allAccounts, defaultApi, job) {
     }
   }
 
-  // STEP 1: Pre-Connect ALL target accounts & resolve target entity BEFORE exact second!
   const readyClients = [];
   const connectErrors = [];
 
@@ -635,19 +993,13 @@ async function executePrecisionFirstDm(allAccounts, defaultApi, job) {
     };
   }
 
-  // STEP 2: Precision wait down to exact millisecond (with -120ms lead compensation)
   const releaseEpochMs = fireEpochMs > 0 ? (fireEpochMs - NETWORK_LEAD_MS) : 0;
   if (releaseEpochMs > Date.now()) {
     const remMs = Math.min(10000, releaseEpochMs - Date.now());
-    if (remMs > 18) {
-      await sleepMs(remMs - 15);
-    }
-    while (Date.now() < releaseEpochMs && (releaseEpochMs - Date.now()) < 30) {
-      // Exact millisecond spin-lock
-    }
+    if (remMs > 18) await sleepMs(remMs - 15);
+    while (Date.now() < releaseEpochMs && (releaseEpochMs - Date.now()) < 30) {}
   }
 
-  // STEP 3: Fire all DMs simultaneously!
   const sentAtMs = Date.now();
   let sentCount = 0;
   const deliveryLogs = connectErrors.slice();
@@ -671,18 +1023,17 @@ async function executePrecisionFirstDm(allAccounts, defaultApi, job) {
     })
   );
 
-  const actualDrift = fireEpochMs > 0 ? (sentAtMs - fireEpochMs) : 0;
   return {
     success: sentCount > 0,
     sent: sentCount,
     total: pool.length,
-    driftMs: actualDrift,
+    driftMs: fireEpochMs > 0 ? (sentAtMs - fireEpochMs) : 0,
     logs: deliveryLogs
   };
 }
 
 // ============================================================================
-// 4. DIRECT TELEGRAM BOT API ENGINE & NOTIFIER
+// 5. DIRECT TELEGRAM BOT API ENGINE, CRON WORKER & WEBHOOK
 // ============================================================================
 async function tgBotCall(token, method, payload) {
   try {
@@ -726,12 +1077,9 @@ const BOT_CANCEL_KB = {
   resize_keyboard: true
 };
 
-// Build Main Menu Keyboard listing EVERY connected ID as tappable buttons!
 function buildAccountPickerKeyboard(accounts, includeAllButton) {
   const rows = [];
-  if (includeAllButton) {
-    rows.push([{ text: "✅ ALL CONNECTED IDs (" + accounts.length + ")" }]);
-  }
+  if (includeAllButton) rows.push([{ text: "✅ ALL CONNECTED IDs (" + accounts.length + ")" }]);
   let row = [];
   for (let i = 0; i < accounts.length; i++) {
     const a = accounts[i];
@@ -770,9 +1118,6 @@ function matchPickedAccount(text, accounts) {
   return null;
 }
 
-// ============================================================================
-// 5. BACKGROUND CRON WORKER (/api/panel2?cron=1) — FIRES TIMED DMs EVEN WHEN WEBSITE IS CLOSED!
-// ============================================================================
 async function handleCronSniperSweep(req, res) {
   const rawJobs = (await fbGet("panel2/scheduled_dms")) || {};
   const jobs = Object.values(rawJobs).filter(Boolean);
@@ -815,9 +1160,6 @@ async function handleCronSniperSweep(req, res) {
   return res.status(200).json({ ok: true, fired: results.length, results: results });
 }
 
-// ============================================================================
-// 6. DIRECT TELEGRAM BOT WEBHOOK HANDLER (?webhook=1)
-// ============================================================================
 async function handleTelegramBotWebhook(req, res) {
   const botCfg = (await fbGet("panel2/bot_config")) || {};
   const token = botCfg.token;
@@ -857,15 +1199,10 @@ async function handleTelegramBotWebhook(req, res) {
       await fbSet(statePath, uState);
       botCfg.adminChatId = chatId;
       await fbSet("panel2/bot_config", botCfg);
-
       await replyBot(
-        "🔓 <b>PANEL 2 BOT UNLOCKED!</b>\n\n" +
-        "✅ Live Success &amp; Error Alerts Enabled for this Chat!\n\n" +
-        "👇 <b>Choose a module below:</b>\n" +
-        "• <b>⏰ FIRST DM SNIPER</b> (Select ID ➔ Target ➔ Exact 0s Time)\n" +
-        "• <b>🚀 ADVANCED REFER BOT</b> (Direct Link ➔ Auto Join + Claim + Contact + Mini-App)\n" +
-        "• <b>🚫 BLOCK ALL BOTS</b> (Select ID ➔ Blocks all Bots)\n" +
-        "• <b>📂 SUPER STYLISH FOLDERS</b> (Deletes Old ➔ Creates Person/Channel/Group/Bot)",
+        "🔓 <b>PANEL 2 AI BOT UNLOCKED!</b>\n\n" +
+        "✅ Live Success &amp; Error Alerts Linked to this Chat!\n" +
+        "🧠 Gemini AI Refer Brain + 0ms First-DM Sniper Ready!",
         BOT_MAIN_KB
       );
       return res.status(200).json({ ok: true });
@@ -877,14 +1214,13 @@ async function handleTelegramBotWebhook(req, res) {
   if (text === "/start" || text === "❌ CANCEL") {
     uState.step = "";
     await fbSet(statePath, uState);
-    await replyBot("👑 <b>PANEL 2 COMMAND MENU READY</b>\nChoose any tool below:", BOT_MAIN_KB);
+    await replyBot("👑 <b>PANEL 2 AI COMMAND MENU READY</b>\nChoose any tool below:", BOT_MAIN_KB);
     return res.status(200).json({ ok: true });
   }
 
   const allAccounts = await loadAllAccounts();
   const defaultApi = (await fbGet("panel/api_config")) || {};
 
-  // ---- MAIN MENU TRIGGERS ----
   if (text === "🌐 OPEN WEB PANEL") {
     const hostUrl = "https://" + (req.headers.host || "kumartelegrambot.vercel.app") + "/api/panel2";
     await replyBot("🌐 <b>Panel 2 Website:</b>\n" + hostUrl + "\n🔑 <b>PIN:</b> <code>252010</code>", BOT_MAIN_KB);
@@ -923,7 +1259,6 @@ async function handleTelegramBotWebhook(req, res) {
     return res.status(200).json({ ok: true });
   }
 
-  // 1. FIRST DM SNIPER -> SHOW ALL IDs AS MAIN MENU BUTTONS FIRST!
   if (text === "⏰ FIRST DM SNIPER") {
     if (!allAccounts.length) {
       await replyBot("❌ No connected IDs found in Firebase!", BOT_MAIN_KB);
@@ -938,18 +1273,16 @@ async function handleTelegramBotWebhook(req, res) {
     return res.status(200).json({ ok: true });
   }
 
-  // 2. ADVANCED REFER BOT -> NO ID SELECTION! DIRECTLY ASKS FOR REFER LINK!
   if (text === "🚀 ADVANCED REFER BOT") {
     uState.step = "refer_direct_link";
     await fbSet(statePath, uState);
     await replyBot(
-      "🚀 <b>ADVANCED REFER BOT</b>\n\n👇 <b>Send the Bot Referral Link directly:</b>\nExample: <code>https://t.me/EarningBot?start=123456</code>\n\n⚡ <i>Runs automatically on your connected IDs!</i>",
+      "🚀 <b>AI-POWERED ADVANCED REFER BOT</b>\n\n👇 <b>Send the Bot Referral Link directly:</b>\nExample: <code>https://t.me/EarningBot?start=123456</code>\n\n🧠 <i>Reads bot reply (waits 1–10s), extracts hidden hyperlinks &amp; runs Gemini AI loop! For real browser 60s Mini-App verification, use Website Tab 2.</i>",
       BOT_CANCEL_KB
     );
     return res.status(200).json({ ok: true });
   }
 
-  // 3. BLOCK ALL BOTS -> SHOW ALL IDs AS MAIN MENU BUTTONS FIRST!
   if (text === "🚫 BLOCK ALL BOTS") {
     if (!allAccounts.length) {
       await replyBot("❌ No connected IDs found!", BOT_MAIN_KB);
@@ -964,7 +1297,6 @@ async function handleTelegramBotWebhook(req, res) {
     return res.status(200).json({ ok: true });
   }
 
-  // 4. SUPER STYLISH FOLDERS -> SHOW ALL IDs AS MAIN MENU BUTTONS FIRST!
   if (text === "📂 SUPER STYLISH FOLDERS") {
     if (!allAccounts.length) {
       await replyBot("❌ No connected IDs found!", BOT_MAIN_KB);
@@ -979,7 +1311,6 @@ async function handleTelegramBotWebhook(req, res) {
     return res.status(200).json({ ok: true });
   }
 
-  // 5. LEAVE OLDEST 50 CHANNELS -> SHOW ALL IDs AS MAIN MENU BUTTONS!
   if (text === "🧹 LEAVE OLDEST 50 CHANNELS") {
     if (!allAccounts.length) {
       await replyBot("❌ No connected IDs found!", BOT_MAIN_KB);
@@ -994,11 +1325,7 @@ async function handleTelegramBotWebhook(req, res) {
     return res.status(200).json({ ok: true });
   }
 
-  // ==========================================================================
-  // MULTI-STEP HANDLERS INSIDE DIRECT TELEGRAM BOT
-  // ==========================================================================
-
-  // ---- STEP A: FIRST DM SNIPER FLOW ----
+  // ---- BOT MULTI-STEP HANDLERS ----
   if (uState.step === "dm_pick_id") {
     const picked = matchPickedAccount(text, allAccounts);
     if (!picked) {
@@ -1010,8 +1337,7 @@ async function handleTelegramBotWebhook(req, res) {
     uState.step = "dm_enter_target";
     await fbSet(statePath, uState);
     await replyBot(
-      "✅ <b>Selected ID:</b> " + escapeHtml(picked.label) + "\n\n" +
-      "🎯 <b>STEP 2 OF 4:</b> Send the Target <code>@username</code> or numeric <code>User ID</code> to DM:",
+      "✅ <b>Selected ID:</b> " + escapeHtml(picked.label) + "\n\n🎯 <b>STEP 2 OF 4:</b> Send Target <code>@username</code> or numeric <code>User ID</code>:",
       BOT_CANCEL_KB
     );
     return res.status(200).json({ ok: true });
@@ -1021,11 +1347,7 @@ async function handleTelegramBotWebhook(req, res) {
     uState.dmTarget = text;
     uState.step = "dm_enter_msg";
     await fbSet(statePath, uState);
-    await replyBot(
-      "🎯 <b>Target Locked:</b> <code>" + escapeHtml(text) + "</code>\n\n" +
-      "💬 <b>STEP 3 OF 4:</b> Send the exact DM Message to fire:",
-      BOT_CANCEL_KB
-    );
+    await replyBot("🎯 <b>Target:</b> <code>" + escapeHtml(text) + "</code>\n\n💬 <b>STEP 3 OF 4:</b> Send the exact DM Message:", BOT_CANCEL_KB);
     return res.status(200).json({ ok: true });
   }
 
@@ -1045,19 +1367,9 @@ async function handleTelegramBotWebhook(req, res) {
       String(nextMin.getUTCHours()).padStart(2, "0") + ":" +
       String(nextMin.getUTCMinutes()).padStart(2, "0") + ":00";
 
-    const timeKb = {
-      keyboard: [
-        [{ text: "⚡ NOW (INSTANT)" }, { text: nextMinStr }],
-        [{ text: "❌ CANCEL" }]
-      ],
-      resize_keyboard: true
-    };
-
     await replyBot(
-      "⏰ <b>STEP 4 OF 4: SET EXACT FIRE TIME (IST)</b>\n\n" +
-      "🕒 <b>Current Atomic IST Time:</b> <code>" + curStr + "</code>\n" +
-      "👇 Send exact 24-hour time as <code>HH:MM:SS</code> (e.g. <code>23:45:00</code>) OR tap <b>⚡ NOW</b>:",
-      timeKb
+      "⏰ <b>STEP 4 OF 4: SET EXACT FIRE TIME (IST)</b>\n🕒 <b>Current IST:</b> <code>" + curStr + "</code>\n👇 Send <code>HH:MM:SS</code> or tap <b>⚡ NOW</b>:",
+      { keyboard: [[{ text: "⚡ NOW (INSTANT)" }, { text: nextMinStr }], [{ text: "❌ CANCEL" }]], resize_keyboard: true }
     );
     return res.status(200).json({ ok: true });
   }
@@ -1071,16 +1383,8 @@ async function handleTelegramBotWebhook(req, res) {
 
     if (text.toUpperCase().indexOf("NOW") !== -1) {
       await replyBot("⚡ <b>Firing Instant DM now...</b>", BOT_MAIN_KB);
-      const resDm = await executePrecisionFirstDm(allAccounts, defaultApi, {
-        phones: dmPhones,
-        target: dmTarget,
-        message: dmMsg,
-        fireEpochMs: 0
-      });
-      await replyBot(
-        (resDm.success ? "✅ <b>INSTANT DM SENT!</b>" : "❌ <b>DM FAILED!</b>") + "\n\n" + resDm.logs.join("\n"),
-        BOT_MAIN_KB
-      );
+      const resDm = await executePrecisionFirstDm(allAccounts, defaultApi, { phones: dmPhones, target: dmTarget, message: dmMsg, fireEpochMs: 0 });
+      await replyBot((resDm.success ? "✅ <b>INSTANT DM SENT!</b>" : "❌ <b>DM FAILED!</b>") + "\n\n" + resDm.logs.join("\n"), BOT_MAIN_KB);
       return res.status(200).json({ ok: true });
     }
 
@@ -1096,16 +1400,9 @@ async function handleTelegramBotWebhook(req, res) {
     const nowUtc = Date.now();
     const istOffsetMs = 5.5 * 3600000;
     const nowIst = new Date(nowUtc + istOffsetMs);
-    const targetIst = new Date(Date.UTC(
-      nowIst.getUTCFullYear(),
-      nowIst.getUTCMonth(),
-      nowIst.getUTCDate(),
-      hh, mm, ss, 0
-    ));
+    const targetIst = new Date(Date.UTC(nowIst.getUTCFullYear(), nowIst.getUTCMonth(), nowIst.getUTCDate(), hh, mm, ss, 0));
     let fireEpochMs = targetIst.getTime() - istOffsetMs;
-    if (fireEpochMs <= nowUtc - 1000) {
-      fireEpochMs += 24 * 3600000;
-    }
+    if (fireEpochMs <= nowUtc - 1000) fireEpochMs += 24 * 3600000;
 
     const diffMs = fireEpochMs - nowUtc;
     const job = {
@@ -1120,20 +1417,10 @@ async function handleTelegramBotWebhook(req, res) {
     };
 
     if (diffMs <= 50000) {
-      await replyBot(
-        "🔥 <b>SNIPER ARMED — DIRECT SERVER HOLD!</b>\n" +
-        "🎯 <b>Target:</b> <code>" + escapeHtml(dmTarget) + "</code>\n" +
-        "⏰ <b>Firing in:</b> <code>" + (diffMs / 1000).toFixed(1) + "s</code> at exact <code>" + job.istTimeStr + ".000 IST</code>\n" +
-        "⚡ <i>Pre-connecting 4.5s early... Website open karaychi garaj nahi!</i>",
-        BOT_MAIN_KB
-      );
+      await replyBot("🔥 <b>SNIPER ARMED — FIRING IN " + (diffMs / 1000).toFixed(1) + "s!</b>", BOT_MAIN_KB);
       const execRes = await executePrecisionFirstDm(allAccounts, defaultApi, job);
       await replyBot(
-        (execRes.success ? "🎯 <b>EXACT-TIME FIRST-DM FIRED!</b>" : "❌ <b>TIMED DM FAILED!</b>") + "\n\n" +
-        "👤 <b>Target:</b> <code>" + escapeHtml(dmTarget) + "</code>\n" +
-        "⏰ <b>Target Time:</b> <code>" + job.istTimeStr + " IST</code>\n" +
-        "📊 <b>Delivered:</b> <code>" + execRes.sent + " / " + execRes.total + " ID(s)</code>\n\n" +
-        execRes.logs.join("\n"),
+        (execRes.success ? "🎯 <b>EXACT-TIME FIRST-DM FIRED!</b>" : "❌ <b>TIMED DM FAILED!</b>") + "\n\n" + execRes.logs.join("\n"),
         BOT_MAIN_KB
       );
       return res.status(200).json({ ok: true });
@@ -1141,17 +1428,13 @@ async function handleTelegramBotWebhook(req, res) {
 
     await fbSet("panel2/scheduled_dms/" + job.id, job);
     await replyBot(
-      "⏰ <b>EXACT-TIME FIRST-DM SCHEDULED!</b>\n\n" +
-      "🎯 <b>Target:</b> <code>" + escapeHtml(dmTarget) + "</code>\n" +
-      "🕒 <b>Exact Time (IST):</b> <code>" + job.istTimeStr + ".000</code>\n" +
-      "📱 <b>Sender:</b> " + escapeHtml(uState.dmPickedLabel || "Selected ID") + "\n\n" +
-      "✅ <b>Auto-Fire Ready:</b> Your 1-min Cron (<code>/api/panel2?cron=1</code>) will pre-connect 4.5s early &amp; fire at exact <code>000ms</code> even when website is CLOSED! Live result will arrive here.",
+      "⏰ <b>EXACT-TIME FIRST-DM SCHEDULED!</b>\n🎯 <code>" + escapeHtml(dmTarget) + "</code> at <code>" + job.istTimeStr + ".000 IST</code>",
       BOT_MAIN_KB
     );
     return res.status(200).json({ ok: true });
   }
 
-  // ---- STEP B: DIRECT REFER BOT (NO ID SELECTION) ----
+  // DIRECT AI REFER BOT (Inside Bot)
   if (uState.step === "refer_direct_link") {
     uState.step = "";
     await fbSet(statePath, uState);
@@ -1160,7 +1443,8 @@ async function handleTelegramBotWebhook(req, res) {
       await replyBot("❌ Invalid Bot Referral Link!", BOT_MAIN_KB);
       return res.status(200).json({ ok: true });
     }
-    await replyBot("🚀 <b>Running Advanced Refer Bot on " + allAccounts.length + " ID(s)...</b>", BOT_MAIN_KB);
+    const aiCfg = (await fbGet("panel2/ai_config")) || {};
+    await replyBot("🧠 <b>Running AI Refer Engine on " + allAccounts.length + " ID(s)...</b>", BOT_MAIN_KB);
     const logs = [];
 
     await Promise.allSettled(
@@ -1170,6 +1454,9 @@ async function handleTelegramBotWebhook(req, res) {
             const client = await connectAccount(acc, defaultApi);
             try {
               const botEntity = await client.getInputEntity(parsed.botUser);
+              const pre = await client.getMessages(botEntity, { limit: 1 });
+              const prevId = pre && pre[0] ? Number(pre[0].id) : 0;
+
               if (parsed.startParam) {
                 await client.invoke(new Api.messages.StartBot({
                   bot: botEntity,
@@ -1180,80 +1467,69 @@ async function handleTelegramBotWebhook(req, res) {
               } else {
                 await client.sendMessage(botEntity, { message: "/start" });
               }
-              await sleepMs(1500);
-              const msgs = await client.getMessages(botEntity, { limit: 3 });
-              let pubJoined = 0;
-              let privJoined = 0;
-              let notes = [];
 
-              if (msgs && msgs[0]) {
-                const ctrl = extractMessageControls(msgs[0]);
-                for (let p = 0; p < ctrl.publicChannels.length; p++) {
+              const poll1 = await waitForBotReply(client, botEntity, prevId, null, null, null, 9000);
+              const state = extractDeepStateFromMessages(poll1.messages, parsed.botUser);
+
+              let pubJ = 0;
+              let privJ = 0;
+              for (let p = 0; p < state.publicChannels.length; p++) {
+                try { await joinSingleChannelWithAutoClean(client, state.publicChannels[p].url, false); pubJ++; } catch (e) {}
+              }
+              for (let a = 0; a < state.addlistLinks.length; a++) {
+                try { await joinSingleChannelWithAutoClean(client, state.addlistLinks[a].url, false); pubJ++; } catch (e) {}
+              }
+              for (let pr = 0; pr < state.privateChannels.length; pr++) {
+                try {
+                  await joinSingleChannelWithAutoClean(client, state.privateChannels[pr].url, true);
+                  privJ++;
+                  if (pr < state.privateChannels.length - 1) await sleepMs(10000);
+                } catch (e) {}
+              }
+
+              const aiDec = await askGeminiNextStep(aiCfg, {
+                latestText: state.latestText,
+                combinedText: state.combinedText,
+                inlineButtons: state.inlineButtons,
+                replyButtons: state.replyButtons,
+                hasContactShareButton: state.hasContactShareButton,
+                miniAppButtons: state.miniAppButtons,
+                unjoinedPublicCount: 0,
+                unjoinedPrivateCount: 0,
+                unjoinedAddlistCount: 0
+              });
+
+              let actionNote = aiDec.nextAction;
+              if (aiDec.nextAction === "CLICK_INLINE" && state.inlineButtons.length > 0) {
+                const chosen = state.inlineButtons[Math.max(0, (aiDec.buttonIndex || state.inlineButtons.length) - 1)] || state.inlineButtons[state.inlineButtons.length - 1];
+                if (chosen && chosen.hasData) {
                   try {
-                    await joinSingleChannelWithAutoClean(client, ctrl.publicChannels[p].url, false);
-                    pubJoined++;
+                    await client.invoke(new Api.messages.GetBotCallbackAnswer({
+                      peer: botEntity,
+                      msgId: chosen.msgId || state.primaryBtnMsgId,
+                      data: Buffer.from(chosen.dataHex, "hex")
+                    }));
+                    actionNote = "Clicked [" + chosen.text + "]";
                   } catch (e) {}
                 }
-                for (let pr = 0; pr < ctrl.privateChannels.length; pr++) {
-                  try {
-                    await joinSingleChannelWithAutoClean(client, ctrl.privateChannels[pr].url, true);
-                    privJoined++;
-                    if (pr < ctrl.privateChannels.length - 1) await sleepMs(10000);
-                  } catch (e) {
-                    notes.push("PrivErr:" + (e.message || "Fail"));
-                  }
-                }
-                if (ctrl.inlineButtons.length > 0) {
-                  const lastBtn = ctrl.inlineButtons[ctrl.inlineButtons.length - 1];
-                  if (lastBtn.hasData) {
-                    try {
-                      await client.invoke(new Api.messages.GetBotCallbackAnswer({
-                        peer: botEntity,
-                        msgId: msgs[0].id,
-                        data: Buffer.from(lastBtn.dataHex, "hex")
-                      }));
-                      notes.push("Claimed:" + lastBtn.text);
-                    } catch (e) {}
-                  }
-                }
-                await sleepMs(1200);
-                const afterMsgs = await client.getMessages(botEntity, { limit: 2 });
-                if (afterMsgs && afterMsgs[0]) {
-                  const c2 = extractMessageControls(afterMsgs[0]);
-                  if (c2.hasContactShareButton) {
-                    const me = await client.getMe();
-                    await client.invoke(new Api.messages.SendMedia({
-                      peer: botEntity,
-                      media: new Api.InputMediaContact({
-                        phoneNumber: String(me.phone || acc.phone).replace("+", ""),
-                        firstName: me.firstName || acc.name || "User",
-                        lastName: me.lastName || "",
-                        vcard: ""
-                      }),
-                      message: "",
-                      randomId: BigInt(Math.floor(Math.random() * 1e12))
-                    }));
-                    notes.push("ContactShared");
-                  }
-                }
               }
-              logs.push("🟢 <b>" + escapeHtml(acc.name || acc.phone) + ":</b> Pub:" + pubJoined + " Priv:" + privJoined + (notes.length ? " (" + escapeHtml(notes.join(", ")) + ")" : ""));
+
+              logs.push("🟢 <b>" + escapeHtml(acc.name || acc.phone) + ":</b> Pub:" + pubJ + " Priv:" + privJ + " | " + escapeHtml(actionNote));
             } catch (err) {
               logs.push("🔴 <b>" + escapeHtml(acc.name || acc.phone) + ":</b> " + escapeHtml(err.message || "Error"));
             } finally {
               await safeDisconnect(client);
             }
           })(),
-          45000
+          48000
         );
       })
     );
 
-    await replyBot("🚀 <b>ADVANCED REFER REPORT:</b>\n\n" + logs.join("\n"), BOT_MAIN_KB);
+    await replyBot("🚀 <b>AI REFER REPORT:</b>\n\n" + logs.join("\n"), BOT_MAIN_KB);
     return res.status(200).json({ ok: true });
   }
 
-  // ---- STEP C: BLOCK ALL BOTS ----
   if (uState.step === "blockbots_pick_id") {
     const picked = matchPickedAccount(text, allAccounts);
     if (!picked) {
@@ -1262,14 +1538,9 @@ async function handleTelegramBotWebhook(req, res) {
     }
     uState.step = "";
     await fbSet(statePath, uState);
-
-    const pool = picked.isAll
-      ? allAccounts
-      : allAccounts.filter(function (a) { return picked.phones.indexOf(a.phone) !== -1; });
-
-    await replyBot("🚫 <b>Scanning &amp; Blocking ALL Bots on " + escapeHtml(picked.label) + "...</b>", BOT_MAIN_KB);
+    const pool = picked.isAll ? allAccounts : allAccounts.filter(function (a) { return picked.phones.indexOf(a.phone) !== -1; });
+    await replyBot("🚫 <b>Blocking ALL Bots on " + escapeHtml(picked.label) + "...</b>", BOT_MAIN_KB);
     const reportLines = [];
-
     await Promise.allSettled(
       pool.map(function (acc) {
         return withTimeout(
@@ -1277,14 +1548,9 @@ async function handleTelegramBotWebhook(req, res) {
             const client = await connectAccount(acc, defaultApi);
             try {
               const r = await blockAllBotsOnAccount(client);
-              reportLines.push(
-                "🟢 <b>" + escapeHtml(acc.name || acc.phone) + ":</b> Found <code>" + r.totalBotsFound +
-                "</code> bots ➔ Blocked &amp; Deleted <code>" + r.blockedCount + "</code>" +
-                (r.failedCount ? " | ⚠️ Failed: " + r.failedCount : "") +
-                (r.errors.length ? "\n   ↳ Err: <code>" + escapeHtml(r.errors.join("; ")) + "</code>" : "")
-              );
+              reportLines.push("🟢 <b>" + escapeHtml(acc.name || acc.phone) + ":</b> Found <code>" + r.totalBotsFound + "</code> ➔ Blocked <code>" + r.blockedCount + "</code>");
             } catch (err) {
-              reportLines.push("🔴 <b>" + escapeHtml(acc.name || acc.phone) + ":</b> " + escapeHtml(err.message || "Failed"));
+              reportLines.push("🔴 <b>" + escapeHtml(acc.name || acc.phone) + ":</b> " + escapeHtml(err.message));
             } finally {
               await safeDisconnect(client);
             }
@@ -1293,12 +1559,10 @@ async function handleTelegramBotWebhook(req, res) {
         );
       })
     );
-
     await replyBot("🚫 <b>BLOCK ALL BOTS REPORT:</b>\n\n" + reportLines.join("\n"), BOT_MAIN_KB);
     return res.status(200).json({ ok: true });
   }
 
-  // ---- STEP D: SUPER STYLISH FOLDERS ----
   if (uState.step === "folders_pick_id") {
     const picked = matchPickedAccount(text, allAccounts);
     if (!picked) {
@@ -1307,14 +1571,9 @@ async function handleTelegramBotWebhook(req, res) {
     }
     uState.step = "";
     await fbSet(statePath, uState);
-
-    const pool = picked.isAll
-      ? allAccounts
-      : allAccounts.filter(function (a) { return picked.phones.indexOf(a.phone) !== -1; });
-
-    await replyBot("📂 <b>Deleting Old Folders &amp; Creating Super Stylish Folders on " + escapeHtml(picked.label) + "...</b>", BOT_MAIN_KB);
+    const pool = picked.isAll ? allAccounts : allAccounts.filter(function (a) { return picked.phones.indexOf(a.phone) !== -1; });
+    await replyBot("📂 <b>Creating Super Stylish Folders on " + escapeHtml(picked.label) + "...</b>", BOT_MAIN_KB);
     const reportLines = [];
-
     await Promise.allSettled(
       pool.map(function (acc) {
         return withTimeout(
@@ -1322,13 +1581,9 @@ async function handleTelegramBotWebhook(req, res) {
             const client = await connectAccount(acc, defaultApi);
             try {
               const r = await buildSuperStylishFoldersOnAccount(client);
-              reportLines.push(
-                "🟢 <b>" + escapeHtml(acc.name || acc.phone) + ":</b> Deleted <code>" + r.deletedCount +
-                "</code> old ➔ Created <code>" + r.createdCount + "/4</code> (" + escapeHtml(r.createdNames.join(", ")) + ")" +
-                (r.errors.length ? "\n   ↳ ⚠️ Err: <code>" + escapeHtml(r.errors.join("; ")) + "</code>" : "")
-              );
+              reportLines.push("🟢 <b>" + escapeHtml(acc.name || acc.phone) + ":</b> Del <code>" + r.deletedCount + "</code> ➔ Created <code>" + r.createdCount + "/4</code> (" + escapeHtml(r.createdNames.join(", ")) + ")");
             } catch (err) {
-              reportLines.push("🔴 <b>" + escapeHtml(acc.name || acc.phone) + ":</b> " + escapeHtml(err.message || "Failed"));
+              reportLines.push("🔴 <b>" + escapeHtml(acc.name || acc.phone) + ":</b> " + escapeHtml(err.message));
             } finally {
               await safeDisconnect(client);
             }
@@ -1337,12 +1592,10 @@ async function handleTelegramBotWebhook(req, res) {
         );
       })
     );
-
     await replyBot("📂 <b>SUPER STYLISH FOLDERS REPORT:</b>\n\n" + reportLines.join("\n"), BOT_MAIN_KB);
     return res.status(200).json({ ok: true });
   }
 
-  // ---- STEP E: LEAVE OLDEST 50 CHANNELS ----
   if (uState.step === "clean50_pick_id") {
     const picked = matchPickedAccount(text, allAccounts);
     if (!picked) {
@@ -1351,14 +1604,9 @@ async function handleTelegramBotWebhook(req, res) {
     }
     uState.step = "";
     await fbSet(statePath, uState);
-
-    const pool = picked.isAll
-      ? allAccounts
-      : allAccounts.filter(function (a) { return picked.phones.indexOf(a.phone) !== -1; });
-
+    const pool = picked.isAll ? allAccounts : allAccounts.filter(function (a) { return picked.phones.indexOf(a.phone) !== -1; });
     await replyBot("🧹 <b>Leaving Oldest 50 Channels on " + escapeHtml(picked.label) + "...</b>", BOT_MAIN_KB);
     const reportLines = [];
-
     await Promise.allSettled(
       pool.map(function (acc) {
         return withTimeout(
@@ -1366,9 +1614,9 @@ async function handleTelegramBotWebhook(req, res) {
             const client = await connectAccount(acc, defaultApi);
             try {
               const r = await leaveOldestChannels(client, 50);
-              reportLines.push("🟢 <b>" + escapeHtml(acc.name || acc.phone) + ":</b> Left <code>" + r.leftCount + "</code> oldest channels (Scanned: " + r.totalScanned + ")");
+              reportLines.push("🟢 <b>" + escapeHtml(acc.name || acc.phone) + ":</b> Left <code>" + r.leftCount + "</code> oldest channels");
             } catch (err) {
-              reportLines.push("🔴 <b>" + escapeHtml(acc.name || acc.phone) + ":</b> " + escapeHtml(err.message || "Failed"));
+              reportLines.push("🔴 <b>" + escapeHtml(acc.name || acc.phone) + ":</b> " + escapeHtml(err.message));
             } finally {
               await safeDisconnect(client);
             }
@@ -1377,8 +1625,7 @@ async function handleTelegramBotWebhook(req, res) {
         );
       })
     );
-
-    await replyBot("🧹 <b>OLDEST 50 CHANNELS CLEANUP REPORT:</b>\n\n" + reportLines.join("\n"), BOT_MAIN_KB);
+    await replyBot("🧹 <b>OLDEST 50 CHANNELS REPORT:</b>\n\n" + reportLines.join("\n"), BOT_MAIN_KB);
     return res.status(200).json({ ok: true });
   }
 
@@ -1387,7 +1634,7 @@ async function handleTelegramBotWebhook(req, res) {
 }
 
 // ============================================================================
-// 7. PANEL 2 MASTER WEB UI (REFER, 0MS SNIPER, BLOCK ALL BOTS, SUPER FOLDERS, DIRECT BOT)
+// 6. PANEL 2 MASTER WEB UI (AI BRAIN + REAL LIVE MINI-APP VIEWER + 0MS SNIPER + CLEANERS)
 // ============================================================================
 function renderPanel2UI() {
   return String.raw`<!DOCTYPE html>
@@ -1395,7 +1642,7 @@ function renderPanel2UI() {
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>⚡ PANEL 2 • REFER, 0MS DM SNIPER, BLOCK BOTS &amp; STYLISH FOLDERS ⚡</title>
+  <title>⚡ PANEL 2 • GEMINI AI REFER ENGINE, REAL MINI-APP &amp; 0MS DM SNIPER ⚡</title>
   <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@600;800;900&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet" />
   <style>
     :root {
@@ -1407,6 +1654,7 @@ function renderPanel2UI() {
       --gold: #f59e0b;
       --success: #10b981;
       --danger: #f43f5e;
+      --purple: #a855f7;
       --text-main: #ffffff;
       --text-sub: #cbd5e1;
       --text-dim: #94a3b8;
@@ -1428,13 +1676,13 @@ function renderPanel2UI() {
       background-attachment: fixed;
     }
 
-    #vault-lock {
+    #vault-lock, #real-miniapp-modal {
       position: fixed; inset: 0; z-index: 99999;
       background: radial-gradient(circle at top, #121c3c 0%, #03050d 100%);
       display: flex; align-items: center; justify-content: center; padding: 16px;
       transition: opacity 0.3s ease, visibility 0.3s ease;
     }
-    #vault-lock.unlocked { opacity: 0; visibility: hidden; pointer-events: none; }
+    #vault-lock.unlocked, #real-miniapp-modal.hidden { opacity: 0; visibility: hidden; pointer-events: none; }
 
     .vault-card {
       width: 100%; max-width: 410px;
@@ -1451,6 +1699,21 @@ function renderPanel2UI() {
     }
     .vault-title { font-family: 'Orbitron', sans-serif; font-size: 20px; font-weight: 900; color: #fff; margin-bottom: 6px; }
 
+    /* REAL MINI-APP LIVE BROWSER MODAL */
+    .miniapp-modal-box {
+      width: 100%; max-width: 460px; height: 86vh;
+      background: #070b18; border: 2px solid var(--success); border-radius: 22px;
+      display: flex; flex-direction: column; overflow: hidden;
+      box-shadow: 0 0 60px rgba(16, 185, 129, 0.45);
+    }
+    .miniapp-modal-head {
+      padding: 12px 14px; background: #0d152a; border-bottom: 1px solid var(--border-glass);
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    }
+    .miniapp-iframe {
+      flex: 1; width: 100%; border: none; background: #ffffff;
+    }
+
     .shell { max-width: 1220px; margin: 0 auto; padding: 16px 14px 90px; }
 
     .header-bar {
@@ -1466,7 +1729,7 @@ function renderPanel2UI() {
       background: linear-gradient(135deg, #00f0ff, #a855f7);
       display: flex; align-items: center; justify-content: center; font-size: 26px;
     }
-    .header-left h1 { font-family: 'Orbitron', sans-serif; font-size: 17px; color: var(--accent); }
+    .header-left h1 { font-family: 'Orbitron', sans-serif; font-size: 16.5px; color: var(--accent); }
     .header-left p { font-size: 12px; color: var(--text-sub); margin-top: 3px; }
 
     .clock-sync-box {
@@ -1569,7 +1832,7 @@ function renderPanel2UI() {
     .pipeline-monitor {
       background: #03060f; border: 1.5px solid var(--border-strong);
       border-radius: 16px; padding: 14px; font-family: 'JetBrains Mono', monospace;
-      font-size: 12px; color: #bae6fd; max-height: 290px; overflow-y: auto;
+      font-size: 12px; color: #bae6fd; max-height: 310px; overflow-y: auto;
       line-height: 1.65; white-space: pre-wrap;
     }
     .log-line { padding-left: 8px; border-left: 3px solid var(--accent); margin-bottom: 7px; }
@@ -1612,12 +1875,29 @@ function renderPanel2UI() {
   <!-- 1. MASTER PIN LOCK (252010) -->
   <div id="vault-lock">
     <div class="vault-card">
-      <div class="vault-badge">🔐 PANEL 2 SECURITY VAULT</div>
+      <div class="vault-badge">🔐 PANEL 2 AI SECURITY VAULT</div>
       <div class="vault-title">ENTER MASTER PIN</div>
-      <p style="font-size:13px;color:var(--text-sub);margin-bottom:18px;">Enter 6-Digit Password to Unlock Panel 2 Automation Suite</p>
+      <p style="font-size:13px;color:var(--text-sub);margin-bottom:18px;">Enter 6-Digit Password to Unlock Panel 2 AI Automation Suite</p>
       <input type="password" id="inp-pin" class="inp" style="text-align:center;font-size:22px;letter-spacing:8px;margin-bottom:14px;" maxlength="6" placeholder="••••••" />
       <button type="button" class="btn btn-cyan" id="btn-unlock">🔓 UNLOCK PANEL 2</button>
       <div id="pin-msg" style="font-size:12px;color:#fda4af;margin-top:8px;min-height:18px;"></div>
+    </div>
+  </div>
+
+  <!-- 1B. REAL LIVE MINI-APP EXECUTION WINDOW (RUNS REAL JS FOR 60s + AUTO-CLOSES!) -->
+  <div id="real-miniapp-modal" class="hidden">
+    <div class="miniapp-modal-box">
+      <div class="miniapp-modal-head">
+        <div>
+          <div style="font-size:12px;font-weight:800;color:#34d399;" id="ma-modal-title">🎮 REAL MINI-APP LIVE</div>
+          <div style="font-size:11px;color:#cbd5e1;font-family:monospace;" id="ma-modal-timer">Closing in 60s...</div>
+        </div>
+        <div style="display:flex;gap:6px;">
+          <button type="button" class="btn btn-gold btn-sm" id="btn-ma-open-popup">↗️ POPUP</button>
+          <button type="button" class="btn btn-red btn-sm" id="btn-ma-close-now">✖ DONE</button>
+        </div>
+      </div>
+      <iframe id="real-miniapp-iframe" class="miniapp-iframe" sandbox="allow-scripts allow-same-origin allow-forms allow-popups"></iframe>
     </div>
   </div>
 
@@ -1625,10 +1905,10 @@ function renderPanel2UI() {
   <div class="shell">
     <header class="header-bar">
       <div class="header-left">
-        <div class="logo-box">⚡</div>
+        <div class="logo-box">🧠</div>
         <div>
-          <h1>KUMAR PANEL 2 • REFER, 0MS DM, BLOCK BOTS &amp; FOLDERS</h1>
-          <p>24/7 Cron First-DM Sniper • Advanced Refer • Block All Bots • Super Stylish Folders • Direct Bot Controller</p>
+          <h1>KUMAR PANEL 2 • GEMINI AI REFER &amp; 0MS DM SNIPER</h1>
+          <p>Reads Bot Replies (1-10s Smart Wait) • Hidden Links + Unlimited Channels • Real 60s Mini-App • 0ms Sniper</p>
         </div>
       </div>
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
@@ -1654,11 +1934,11 @@ function renderPanel2UI() {
 
     <!-- 4 FOCUSED NAVIGATION TABS -->
     <div class="nav-tabs">
-      <button type="button" class="nav-btn active" data-pane="pane-dm">
-        ⏰ 1. FIRST-DM SNIPER (0MS)
+      <button type="button" class="nav-btn active" data-pane="pane-refer">
+        🧠 1. AI REFER BOT &amp; REAL MINI-APP
       </button>
-      <button type="button" class="nav-btn" data-pane="pane-refer">
-        🚀 2. ADVANCED REFER BOT
+      <button type="button" class="nav-btn" data-pane="pane-dm">
+        ⏰ 2. FIRST-DM SNIPER (0MS)
       </button>
       <button type="button" class="nav-btn" data-pane="pane-clean-folder">
         🚫 3. BLOCK BOTS &amp; STYLISH FOLDERS
@@ -1671,16 +1951,119 @@ function renderPanel2UI() {
     <!-- LIVE EXECUTION LOG TERMINAL -->
     <div class="card">
       <div class="card-head">
-        <div class="card-title">🖥️ LIVE AUTOMATION EXECUTION TERMINAL</div>
+        <div class="card-title">🖥️ LIVE AI THINKING &amp; AUTOMATION TERMINAL</div>
         <button type="button" class="btn btn-outline btn-sm" id="btn-clear-term">🧹 CLEAR LOG</button>
       </div>
-      <div class="pipeline-monitor" id="term-box">⚡ [PANEL 2 ONLINE]: All engines ready! Results &amp; errors also notify your Direct Telegram Bot automatically.</div>
+      <div class="pipeline-monitor" id="term-box">🧠 [PANEL 2 AI ENGINE ONLINE]: Reads every bot reply (1-10s smart wait), extracts hidden hyperlinks, runs Gemini AI decisions &amp; opens real Mini-Apps!</div>
     </div>
 
     <!-- ====================================================================
-         TAB 1: EXACT-TIME FIRST-DM GIVEAWAY SNIPER (0-SECOND DRIFT)
+         TAB 1: GEMINI AI AUTONOMOUS REFER BOT & REAL MINI-APP ENGINE
          ==================================================================== -->
-    <div id="pane-dm" class="pane active">
+    <div id="pane-refer" class="pane active">
+      <div class="info-banner" style="border-color:var(--purple);">
+        🧠 <b>HOW AI REFER ENGINE WORKS:</b> <b>1)</b> Sends <code>/start</code> &amp; polls 1–10s for bot reply ➔ <b>2)</b> Extracts ALL channels (Join buttons + hidden blue links + text links) ➔ <b>3)</b> <b>Gemini AI</b> reads what the bot is asking and decides next step in a smart multi-round loop (Public instant join, Private 10s gap, Auto-clean oldest 50 on limit, Claim button, Contact share, Captcha solve) ➔ <b>4)</b> Opens <b>REAL Signed Mini-App</b> in live browser window for 60s &amp; auto-closes!
+      </div>
+
+      <div class="grid-2">
+        <!-- LAUNCH AI REFER PIPELINE -->
+        <div class="card" style="border-color:var(--success);">
+          <div class="card-head">
+            <div class="card-title" style="color:#34d399;">🚀 LAUNCH AI REFER PIPELINE</div>
+            <span class="tag" style="border-color:var(--success);color:#34d399;">SMART MULTI-ROUND</span>
+          </div>
+
+          <div class="field">
+            <label>1. BOT REFERRAL LINK</label>
+            <input type="text" id="inp-refer-link" class="inp" placeholder="https://t.me/RewardsEarnsBot?start=123456" />
+          </div>
+
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+            <div class="field">
+              <label>2. PRIVATE CHANNEL DELAY (SEC)</label>
+              <input type="number" id="inp-priv-delay" class="inp" value="10" min="5" max="60" />
+            </div>
+            <div class="field">
+              <label>3. REAL MINI-APP HOLD (SEC)</label>
+              <input type="number" id="inp-miniapp-hold" class="inp" value="60" min="10" max="180" />
+            </div>
+          </div>
+
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+            <div class="field">
+              <label>4. MAX SMART ROUNDS PER ID</label>
+              <input type="number" id="inp-max-rounds" class="inp" value="6" min="2" max="12" />
+            </div>
+            <div class="field">
+              <label>5. LIMIT IDs (BLANK = ALL)</label>
+              <input type="number" id="inp-refer-limit" class="inp" placeholder="ALL" min="1" />
+            </div>
+          </div>
+
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+            <button type="button" class="btn btn-green" id="btn-start-refer">🚀 START AI REFER NOW</button>
+            <button type="button" class="btn btn-red" id="btn-stop-refer">⏹️ STOP PIPELINE</button>
+          </div>
+
+          <div class="miniapp-timer-box" id="refer-timer-box">
+            <div style="font-size:12px;color:#cbd5e1;" id="refer-timer-label">⏳ ACTIVE</div>
+            <div class="miniapp-timer-num" id="refer-timer-num">10s</div>
+            <div style="font-size:11px;color:#94a3b8;" id="refer-timer-sub">Waiting...</div>
+          </div>
+        </div>
+
+        <!-- GEMINI AI KEY & MODEL CONFIG + OLDEST 50 CLEANER -->
+        <div>
+          <div class="card" style="border-color:var(--purple);">
+            <div class="card-head">
+              <div class="card-title" style="color:#d8b4fe;">🧠 GEMINI AI BRAIN SETTINGS</div>
+              <span class="tag" id="ai-status-tag" style="border-color:var(--purple);color:#d8b4fe;">LOADING...</span>
+            </div>
+
+            <div class="field">
+              <label>1. GEMINI API KEY (AIzaSy...)</label>
+              <input type="password" id="inp-gemini-key" class="inp" placeholder="Paste Google AI Studio Gemini Key" />
+            </div>
+
+            <div class="field">
+              <label>2. SELECT GEMINI MODEL</label>
+              <select id="sel-gemini-model" class="sel">
+                <option value="gemini-2.5-flash">⚡ gemini-2.5-flash (Best Smart Brain)</option>
+                <option value="gemini-2.5-flash-lite">🚀 gemini-2.5-flash-lite (Ultra Fast)</option>
+                <option value="gemini-3.5-flash-lite">🔥 gemini-3.5-flash-lite</option>
+                <option value="gemini-2.0-flash">💎 gemini-2.0-flash</option>
+                <option value="CUSTOM">✏️ CUSTOM MODEL (Type below)</option>
+              </select>
+            </div>
+
+            <div class="field" id="custom-model-wrap" style="display:none;">
+              <label>CUSTOM GEMINI MODEL ID</label>
+              <input type="text" id="inp-custom-model" class="inp" placeholder="e.g. gemini-2.5-pro" />
+            </div>
+
+            <button type="button" class="btn btn-purple" id="btn-save-ai">💾 SAVE GEMINI KEY &amp; MODEL</button>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <div class="card-title">🧹 OLDEST 50 CHANNELS CLEANER</div>
+              <span class="tag">LIMIT FIX</span>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <input type="number" id="inp-clean-count" class="inp" value="50" min="1" max="80" style="max-width:110px;" />
+              <button type="button" class="btn btn-gold" id="btn-clean-old-channels" style="margin-bottom:0;">
+                🧹 LEAVE OLDEST CHANNELS
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ====================================================================
+         TAB 2: EXACT-TIME FIRST-DM GIVEAWAY SNIPER (0-SECOND DRIFT)
+         ==================================================================== -->
+    <div id="pane-dm" class="pane">
       <div class="info-banner" style="border-color:var(--gold);">
         🎯 <b>0-SECOND GIVEAWAY FIRST-DM SNIPER:</b> Works even when this website is CLOSED once you add the 1-minute Cron URL (Tab 4) to <code>cron-job.org</code>! Pre-connects 4.5s early and compensates network latency by <code>-120ms</code> so your DM lands right on <code>HH:MM:SS.000</code>!
       </div>
@@ -1745,85 +2128,17 @@ function renderPanel2UI() {
     </div>
 
     <!-- ====================================================================
-         TAB 2: ADVANCED REFER BOT ENGINE
-         ==================================================================== -->
-    <div id="pane-refer" class="pane">
-      <div class="info-banner">
-        🤖 <b>SMART REFER PIPELINE:</b> <b>1)</b> <code>/start</code> with refer payload ➔ <b>2)</b> Joins Public Channels instantly &amp; Private/Request Channels with <b>10s Gap</b> ➔ <b>3)</b> Auto-leaves <b>Oldest 50 Channels</b> on limit ➔ <b>4)</b> Clicks <b>LAST Claim Inline Button</b> ➔ <b>5)</b> Auto-shares <b>Phone Contact</b> if menu button appears ➔ <b>6)</b> Opens Verification <b>Mini-App for 60s</b> &amp; auto-closes!
-      </div>
-
-      <div class="grid-2">
-        <div class="card">
-          <div class="card-head">
-            <div class="card-title">🚀 LAUNCH ADVANCED REFER PIPELINE</div>
-            <span class="tag">AUTO ALL IDs</span>
-          </div>
-
-          <div class="field">
-            <label>1. BOT REFERRAL LINK</label>
-            <input type="text" id="inp-refer-link" class="inp" placeholder="https://t.me/SomeEarningBot?start=REF12345" />
-          </div>
-
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
-            <div class="field">
-              <label>2. PRIVATE CHANNEL DELAY (SEC)</label>
-              <input type="number" id="inp-priv-delay" class="inp" value="10" min="5" max="60" />
-            </div>
-            <div class="field">
-              <label>3. MINI-APP OPEN HOLD (SEC)</label>
-              <input type="number" id="inp-miniapp-hold" class="inp" value="60" min="10" max="180" />
-            </div>
-          </div>
-
-          <div class="field">
-            <label>4. HOW MANY IDs TO RUN? (BLANK = ALL CONNECTED IDs)</label>
-            <input type="number" id="inp-refer-limit" class="inp" placeholder="Leave blank for ALL connected IDs" min="1" />
-          </div>
-
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
-            <button type="button" class="btn btn-green" id="btn-start-refer">🚀 START ADVANCED REFER</button>
-            <button type="button" class="btn btn-red" id="btn-stop-refer">⏹️ STOP PIPELINE</button>
-          </div>
-
-          <div class="miniapp-timer-box" id="refer-timer-box">
-            <div style="font-size:12px;color:#cbd5e1;" id="refer-timer-label">⏳ ACTIVE</div>
-            <div class="miniapp-timer-num" id="refer-timer-num">60s</div>
-            <div style="font-size:11px;color:#94a3b8;" id="refer-timer-sub">Auto-closing when timer hits 0s</div>
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="card-head">
-            <div class="card-title">🧹 OLDEST 50 CHANNELS CLEANER</div>
-            <span class="tag">LIMIT FIX</span>
-          </div>
-          <div class="info-banner" style="border-color:var(--gold);">
-            Leaves the bottom/oldest inactive channels (lay aadhi message aalele) on your selected IDs while protecting your own created channels.
-          </div>
-          <div class="field">
-            <label>OLDEST CHANNELS COUNT TO LEAVE</label>
-            <input type="number" id="inp-clean-count" class="inp" value="50" min="1" max="80" />
-          </div>
-          <button type="button" class="btn btn-gold" id="btn-clean-old-channels">
-            🧹 LEAVE OLDEST 50 CHANNELS ON SELECTED IDs
-          </button>
-        </div>
-      </div>
-    </div>
-
-    <!-- ====================================================================
          TAB 3: BLOCK ALL BOTS & SUPER STYLISH FOLDERS
          ==================================================================== -->
     <div id="pane-clean-folder" class="pane">
       <div class="grid-2">
-        <!-- BLOCK ALL BOTS -->
         <div class="card" style="border-color:var(--danger);">
           <div class="card-head">
             <div class="card-title" style="color:#fda4af;">🚫 BLOCK ALL BOTS (FULL WIPE)</div>
             <span class="tag" style="border-color:var(--danger);color:#fda4af;">0 BOTS LEFT</span>
           </div>
           <div class="info-banner" style="border-color:var(--danger);">
-            Scans every chat in the selected Telegram ID(s), finds <b>EVERY SINGLE BOT</b>, blocks them all and deletes their chat history. Not even 1 bot remains unblocked!
+            Scans every chat in the selected Telegram ID(s), finds <b>EVERY SINGLE BOT</b>, blocks them all and deletes their chat history.
           </div>
           <div class="field">
             <label>CHOOSE SPECIFIC ID (OR USE SELECTED TOP CHIPS)</label>
@@ -1836,14 +2151,13 @@ function renderPanel2UI() {
           </button>
         </div>
 
-        <!-- SUPER STYLISH FOLDERS -->
         <div class="card" style="border-color:var(--success);">
           <div class="card-head">
             <div class="card-title" style="color:#34d399;">📂 SUPER STYLISH FOLDERS MAKER</div>
             <span class="tag" style="border-color:var(--success);color:#34d399;">DELETE OLD + CREATE 4</span>
           </div>
           <div class="info-banner" style="border-color:var(--success);">
-            Deletes <b>ALL existing folders</b> on the selected ID(s) and creates 4 Super Stylish Telegram Folders:<br>
+            Deletes <b>ALL existing folders</b> on selected ID(s) and creates 4 Super Stylish Folders:<br>
             <b>👤 ★ ᴘᴇʀꜱᴏɴ</b> • <b>📢 ★ ᴄʜᴀɴɴᴇʟ</b> • <b>👥 ★ ɢʀᴏᴜᴘꜱ</b> • <b>🤖 ★ ʙᴏᴛꜱ</b>
           </div>
           <div class="field">
@@ -1860,7 +2174,7 @@ function renderPanel2UI() {
     </div>
 
     <!-- ====================================================================
-         TAB 4: DIRECT TELEGRAM BOT TOKEN & 24/7 CRON URL (FOR CLOSED WEBSITE!)
+         TAB 4: DIRECT TELEGRAM BOT TOKEN & 24/7 CRON URL
          ==================================================================== -->
     <div id="pane-bot" class="pane">
       <div class="grid-2">
@@ -1890,7 +2204,7 @@ function renderPanel2UI() {
             <span class="tag" style="border-color:var(--gold);color:#fde68a;">FREE CRON-JOB.ORG</span>
           </div>
           <div class="info-banner" style="border-color:var(--gold);">
-            To fire Timed First-DMs automatically <b>even when your phone &amp; website are closed</b>, paste this URL into <b>cron-job.org</b> (free) and set schedule to <b>Every 1 Minute</b>:
+            Paste this URL into <b>cron-job.org</b> (Every 1 Minute) so Timed First-DMs fire automatically even when website &amp; phone are closed:
           </div>
           <div class="field">
             <label>COPY THIS 24/7 AUTO-SNIPER CRON URL</label>
@@ -1911,13 +2225,15 @@ function renderPanel2UI() {
       var selectedPhones = [];
       var clockOffsetMs = 0;
       var stopReferFlag = false;
+      var skipMiniAppHoldFlag = false;
+      var currentMiniAppUrl = "";
       var activeSnipers = {};
 
       var cronFullUrl = window.location.origin + "/api/panel2?cron=1";
       document.getElementById("inp-cron-url").value = cronFullUrl;
       document.getElementById("btn-copy-cron").addEventListener("click", function () {
         navigator.clipboard.writeText(cronFullUrl);
-        toast("📋 Cron URL Copied! Add it to cron-job.org (Every 1 Min).", "#10b981");
+        toast("📋 Cron URL Copied!", "#10b981");
       });
 
       function toast(msg, color) {
@@ -2004,17 +2320,60 @@ function renderPanel2UI() {
         }
         renderChips();
 
+        // Populate Gemini AI Config
+        var ai = data.aiConfig || {};
+        if (ai.apiKey) {
+          document.getElementById("inp-gemini-key").value = ai.apiKey;
+          document.getElementById("ai-status-tag").textContent = "🟢 AI ACTIVE: " + (ai.model || "gemini-2.5-flash");
+        } else {
+          document.getElementById("ai-status-tag").textContent = "🟡 BUILT-IN BRAIN (ADD KEY)";
+        }
+        if (ai.model) {
+          var sel = document.getElementById("sel-gemini-model");
+          var exists = false;
+          for (var m = 0; m < sel.options.length; m++) {
+            if (sel.options[m].value === ai.model) exists = true;
+          }
+          if (exists) {
+            sel.value = ai.model;
+            document.getElementById("custom-model-wrap").style.display = "none";
+          } else {
+            sel.value = "CUSTOM";
+            document.getElementById("custom-model-wrap").style.display = "block";
+            document.getElementById("inp-custom-model").value = ai.model;
+          }
+        }
+
+        // Populate Bot Config
         var botInfo = data.botConfig || {};
         if (botInfo.token) {
           document.getElementById("inp-bot-token").value = botInfo.token;
           document.getElementById("bot-status-tag").textContent = botInfo.webhookActive ? "🟢 WEBHOOK LIVE" : "🟡 TOKEN SAVED";
           document.getElementById("bot-setup-result").textContent = botInfo.botUsername
-            ? "✅ Bot: @" + botInfo.botUsername + (botInfo.adminChatId ? " | Alerts Linked!" : " | Send 252010 to bot to link alerts")
+            ? "✅ Bot: @" + botInfo.botUsername + (botInfo.adminChatId ? " | Alerts Linked!" : " | Send 252010 to bot")
             : "✅ Token Saved";
         } else {
           document.getElementById("bot-status-tag").textContent = "⚪ NOT CONFIGURED";
         }
       }
+
+      document.getElementById("sel-gemini-model").addEventListener("change", function () {
+        document.getElementById("custom-model-wrap").style.display = this.value === "CUSTOM" ? "block" : "none";
+      });
+
+      document.getElementById("btn-save-ai").addEventListener("click", async function () {
+        var key = document.getElementById("inp-gemini-key").value.trim();
+        var model = document.getElementById("sel-gemini-model").value;
+        if (model === "CUSTOM") {
+          model = document.getElementById("inp-custom-model").value.trim() || "gemini-2.5-flash";
+        }
+        var r = await apiCall("save_ai_config", { apiKey: key, model: model });
+        if (r && r.success) {
+          document.getElementById("ai-status-tag").textContent = key ? ("🟢 AI ACTIVE: " + model) : "🟡 BUILT-IN BRAIN";
+          toast("🧠 Gemini AI Config Saved (" + model + ")!", "#10b981");
+          logTerm("🧠 <b>Gemini AI Configured:</b> Model <code>" + model + "</code>");
+        }
+      });
 
       function fillSelectDropdown(selId) {
         var sel = document.getElementById(selId);
@@ -2080,7 +2439,297 @@ function renderPanel2UI() {
         return selectedPhones.slice();
       }
 
-      // ---- TAB 1: FIRST-DM SNIPER ----
+      // ====================================================================
+      // REAL MINI-APP LIVE BROWSER MODAL (RUNS REAL JS FOR 60s + AUTO-CLOSES!)
+      // ====================================================================
+      document.getElementById("btn-ma-close-now").addEventListener("click", function () {
+        skipMiniAppHoldFlag = true;
+      });
+      document.getElementById("btn-ma-open-popup").addEventListener("click", function () {
+        if (currentMiniAppUrl) window.open(currentMiniAppUrl, "_blank");
+      });
+
+      async function openRealMiniAppInBrowser(webViewUrl, phone, holdSeconds) {
+        currentMiniAppUrl = webViewUrl;
+        skipMiniAppHoldFlag = false;
+        var modal = document.getElementById("real-miniapp-modal");
+        var frame = document.getElementById("real-miniapp-iframe");
+        var titleEl = document.getElementById("ma-modal-title");
+        var timerEl = document.getElementById("ma-modal-timer");
+
+        titleEl.textContent = "🎮 REAL MINI-APP LIVE (" + phone + ")";
+        frame.src = webViewUrl;
+        modal.classList.remove("hidden");
+
+        // Also attempt real popup tab (if allowed) so sites blocking iframe X-Frame-Options still run!
+        var popupWin = null;
+        try {
+          popupWin = window.open(webViewUrl, "tg_miniapp_verify", "width=420,height=720");
+        } catch (e) {}
+
+        for (var s = holdSeconds; s > 0; s--) {
+          if (stopReferFlag || skipMiniAppHoldFlag) break;
+          timerEl.textContent = "Live JS Running • Auto-closing in " + s + "s...";
+          await sleep(1000);
+        }
+
+        // Auto-close BOTH iframe and popup tab cleanly!
+        frame.src = "about:blank";
+        modal.classList.add("hidden");
+        try {
+          if (popupWin && !popupWin.closed) popupWin.close();
+        } catch (e) {}
+      }
+
+      // ====================================================================
+      // TAB 1: GEMINI AI AUTONOMOUS REFER BOT PIPELINE
+      // ====================================================================
+      async function runCountdown(seconds, titleText, subText) {
+        var box = document.getElementById("refer-timer-box");
+        box.style.display = "block";
+        document.getElementById("refer-timer-label").textContent = titleText;
+        document.getElementById("refer-timer-sub").textContent = subText;
+        for (var s = seconds; s > 0; s--) {
+          if (stopReferFlag) break;
+          document.getElementById("refer-timer-num").textContent = s + "s";
+          await sleep(1000);
+        }
+        box.style.display = "none";
+      }
+
+      document.getElementById("btn-stop-refer").addEventListener("click", function () {
+        stopReferFlag = true;
+        logTerm("⏹️ <b style='color:#f43f5e;'>AI Refer Pipeline Stopped.</b>");
+      });
+
+      document.getElementById("btn-start-refer").addEventListener("click", async function () {
+        var link = document.getElementById("inp-refer-link").value.trim();
+        var privDelay = Math.max(5, parseInt(document.getElementById("inp-priv-delay").value, 10) || 10);
+        var miniHold = Math.max(10, parseInt(document.getElementById("inp-miniapp-hold").value, 10) || 60);
+        var maxRounds = Math.max(2, Math.min(12, parseInt(document.getElementById("inp-max-rounds").value, 10) || 6));
+        var limitVal = parseInt(document.getElementById("inp-refer-limit").value, 10);
+
+        if (!link) return toast("⚠️ Paste a Bot Referral Link!", "#f43f5e");
+        var pool = accounts.map(function (a) { return a.phone; });
+        if (!isNaN(limitVal) && limitVal > 0 && limitVal < pool.length) pool = pool.slice(0, limitVal);
+        if (!pool.length) return toast("⚠️ No connected IDs!", "#f43f5e");
+
+        stopReferFlag = false;
+        var btn = this;
+        btn.disabled = true;
+        logTerm("🧠 <b>AI AUTONOMOUS REFER ENGINE STARTED</b> on <b>" + pool.length + " ID(s)</b> -> <code>" + link + "</code>");
+
+        for (var idx = 0; idx < pool.length; idx++) {
+          if (stopReferFlag) break;
+          var phone = pool[idx];
+          logTerm("━━━━━━━━ <b>[ID " + (idx + 1) + "/" + pool.length + "] " + phone + "</b> ━━━━━━━━");
+
+          // Step 1: Send /start & Wait Smartly (1-10s) for Bot Reply!
+          logTerm("1️⃣ Sending <code>/start</code> &amp; waiting 1–10s for bot reply...");
+          var startRes = await apiCall("refer_ai_start", { phone: phone, referLink: link });
+          if (!startRes || !startRes.success) {
+            logTerm("🔴 <b>" + phone + " Failed /start:</b> " + (startRes ? startRes.error : "Error"));
+            continue;
+          }
+
+          var botUser = startRes.botUser;
+          var appShortName = startRes.appShortName || "";
+          var startParam = startRes.startParam || "";
+          var curState = startRes.state;
+          var joinedUrlsMap = {};
+          var contactShared = false;
+          var miniAppOpened = false;
+          var actionHistory = [];
+          var lastCallbackAlert = "";
+
+          logTerm(
+            "📩 <b>Bot Replied (" + startRes.replyType + "):</b> <i>" +
+            String(curState.latestText || "").replace(/</g, "&lt;").substring(0, 140) + "</i>"
+          );
+
+          // Step 2: Autonomous Multi-Round AI Loop (Handles unlimited channels, 2nd channel lists, Claim, Contact, Captcha & Real Mini-App!)
+          for (var round = 1; round <= maxRounds; round++) {
+            if (stopReferFlag) break;
+
+            // Filter out channels already joined by this ID in previous rounds
+            var pendingPublic = (curState.publicChannels || []).filter(function (c) { return !joinedUrlsMap[c.url.toLowerCase()]; });
+            var pendingPrivate = (curState.privateChannels || []).filter(function (c) { return !joinedUrlsMap[c.url.toLowerCase()]; });
+            var pendingAddlist = (curState.addlistLinks || []).filter(function (c) { return !joinedUrlsMap[c.url.toLowerCase()]; });
+
+            // Ask Gemini AI (or Built-in Brain) what the bot is asking us to do next!
+            var decRes = await apiCall("refer_ai_decide", {
+              state: {
+                latestText: curState.latestText,
+                combinedText: curState.combinedText,
+                callbackAlert: lastCallbackAlert,
+                inlineButtons: curState.inlineButtons,
+                replyButtons: curState.replyButtons,
+                hasContactShareButton: curState.hasContactShareButton,
+                contactAlreadyShared: contactShared,
+                miniAppButtons: curState.miniAppButtons,
+                miniAppAlreadyOpened: miniAppOpened,
+                unjoinedPublicCount: pendingPublic.length,
+                unjoinedPrivateCount: pendingPrivate.length,
+                unjoinedAddlistCount: pendingAddlist.length,
+                round: round,
+                history: actionHistory
+              }
+            });
+
+            var dec = (decRes && decRes.decision) ? decRes.decision : { nextAction: "DONE", understanding: "Done" };
+            var aiBadge = dec.usedAi ? ("🧠 Gemini (" + dec.model + ")") : "⚡ Smart Brain";
+            logTerm(aiBadge + " [Round " + round + "]: <b>" + dec.nextAction + "</b> — <i>" + dec.understanding + "</i>");
+
+            if (dec.nextAction === "DONE") {
+              break;
+            }
+
+            // ACTION 1: JOIN ALL PENDING CHANNELS (Public = 0s instant, Private = 10s anti-flood gap!)
+            if (dec.nextAction === "JOIN_CHANNELS") {
+              if (pendingPublic.length > 0 || pendingAddlist.length > 0) {
+                var batchPub = pendingPublic.concat(pendingAddlist);
+                logTerm("📢 Joining <b>" + batchPub.length + "</b> Public / Folder Channel(s) instantly (0s wait)...");
+                var pubRes = await apiCall("refer_step_join_public_batch", { phone: phone, channels: batchPub });
+                logTerm("   ↳ " + (pubRes.summary || "Done"));
+                for (var bp = 0; bp < batchPub.length; bp++) joinedUrlsMap[batchPub[bp].url.toLowerCase()] = true;
+              }
+
+              if (pendingPrivate.length > 0) {
+                for (var pr = 0; pr < pendingPrivate.length; pr++) {
+                  if (stopReferFlag) break;
+                  var privItem = pendingPrivate[pr];
+                  logTerm("🔐 Joining Private/Request Channel (" + (pr + 1) + "/" + pendingPrivate.length + "): <code>" + privItem.url + "</code>");
+                  var privRes = await apiCall("refer_step_join_private_one", { phone: phone, channelUrl: privItem.url });
+                  logTerm("   ↳ " + (privRes.summary || "Done"));
+                  joinedUrlsMap[privItem.url.toLowerCase()] = true;
+
+                  if (pr < pendingPrivate.length - 1 && !stopReferFlag) {
+                    await runCountdown(privDelay, "⏳ PRIVATE CHANNEL ANTI-FLOOD DELAY", "Waiting " + privDelay + "s before next private join...");
+                  }
+                }
+              }
+
+              actionHistory.push("JOINED_CHANNELS(Pub:" + pendingPublic.length + ",Priv:" + pendingPrivate.length + ")");
+              continue; // Immediately re-evaluate with AI to click Claim!
+            }
+
+            // ACTION 2: CLICK INLINE BUTTON (Claim / Joined / Verify) & WAIT 1-10s FOR REPLY
+            if (dec.nextAction === "CLICK_INLINE") {
+              var btns = curState.inlineButtons || [];
+              var chosenBtn = btns[Math.max(0, (dec.buttonIndex || btns.length) - 1)] || btns[btns.length - 1];
+              if (!chosenBtn) break;
+
+              logTerm("👆 Clicking Inline Button <b>[" + chosenBtn.text + "]</b> &amp; waiting 1–10s for bot reply...");
+              var clkRes = await apiCall("refer_ai_click_inline", {
+                phone: phone,
+                botUser: botUser,
+                button: chosenBtn,
+                prevMaxMsgId: curState.latestMsgId,
+                prevEditDate: curState.primaryEditDate,
+                prevText: curState.latestText
+              });
+
+              lastCallbackAlert = clkRes.callbackAlert || "";
+              logTerm("   ↳ " + (clkRes.summary || "Clicked"));
+              actionHistory.push("CLICKED_INLINE:" + chosenBtn.text);
+
+              if (clkRes.state) {
+                curState = clkRes.state;
+                logTerm("📩 <b>New Bot Reply:</b> <i>" + String(curState.latestText || "").replace(/</g, "&lt;").substring(0, 140) + "</i>");
+              }
+
+              // If clicking returned a Mini-App URL directly, open it right now!
+              if (clkRes.callbackUrl && !miniAppOpened && !stopReferFlag) {
+                logTerm("🎮 <b>Real Mini-App URL Received!</b> Opening live in browser for " + miniHold + "s...");
+                await openRealMiniAppInBrowser(clkRes.callbackUrl, phone, miniHold);
+                miniAppOpened = true;
+                actionHistory.push("OPENED_REAL_MINIAPP");
+              }
+              continue;
+            }
+
+            // ACTION 3: SHARE CONTACT & WAIT 1-10s FOR REPLY
+            if (dec.nextAction === "SHARE_CONTACT") {
+              logTerm("📱 Sharing account Phone Contact &amp; waiting 1–10s for bot reply...");
+              var conRes = await apiCall("refer_ai_share_contact", {
+                phone: phone,
+                botUser: botUser,
+                prevMaxMsgId: curState.latestMsgId
+              });
+              contactShared = true;
+              logTerm("   ↳ " + (conRes.summary || "Contact shared"));
+              actionHistory.push("SHARED_CONTACT");
+              if (conRes.state) curState = conRes.state;
+              continue;
+            }
+
+            // ACTION 4: CLICK REPLY KEYBOARD BUTTON OR SEND CAPTCHA TEXT ANSWER
+            if (dec.nextAction === "CLICK_REPLY_BTN" || dec.nextAction === "SEND_TEXT") {
+              var sendTxt = dec.replyText || "";
+              if (!sendTxt) break;
+              logTerm("💬 Sending <code>" + sendTxt + "</code> to bot &amp; waiting 1–10s for reply...");
+              var txtRes = await apiCall("refer_ai_send_text", {
+                phone: phone,
+                botUser: botUser,
+                text: sendTxt,
+                prevMaxMsgId: curState.latestMsgId
+              });
+              logTerm("   ↳ " + (txtRes.summary || "Sent"));
+              actionHistory.push("SENT_TEXT:" + sendTxt);
+              if (txtRes.state) curState = txtRes.state;
+              continue;
+            }
+
+            // ACTION 5: OPEN REAL MINI-APP IN LIVE BROWSER FOR 60 SECONDS & AUTO-CLOSE!
+            if (dec.nextAction === "OPEN_MINIAPP") {
+              var maBtns = curState.miniAppButtons || [];
+              var chosenMa = maBtns[maBtns.length - 1] || null;
+              logTerm("🎮 Fetching REAL signed Telegram Mini-App WebView URL...");
+              var maRes = await apiCall("refer_ai_get_miniapp_url", {
+                phone: phone,
+                botUser: botUser,
+                appShortName: appShortName,
+                startParam: startParam,
+                miniAppButton: chosenMa
+              });
+
+              if (maRes && maRes.webViewUrl) {
+                logTerm("🌐 <b>Opening REAL Mini-App Live for " + miniHold + " seconds (Auto-Closes at 0s)...</b>");
+                await openRealMiniAppInBrowser(maRes.webViewUrl, phone, miniHold);
+                miniAppOpened = true;
+                actionHistory.push("OPENED_REAL_MINIAPP_60S");
+                logTerm("✅ <b>Real Mini-App 60s Completed &amp; Auto-Closed!</b> Checking bot reply...");
+                var refState = await apiCall("refer_ai_refresh_chat", { phone: phone, botUser: botUser });
+                if (refState && refState.state) curState = refState.state;
+              } else {
+                logTerm("⚠️ Could not obtain Mini-App URL: " + (maRes ? maRes.error : "Unknown"));
+                miniAppOpened = true;
+              }
+              continue;
+            }
+
+            break;
+          }
+
+          logTerm("🎉 <b style='color:#10b981;'>COMPLETED AI REFER FLOW FOR " + phone + "!</b>");
+        }
+
+        btn.disabled = false;
+        toast("🎉 AI Refer Pipeline Completed!", "#10b981");
+      });
+
+      document.getElementById("btn-clean-old-channels").addEventListener("click", async function () {
+        if (!selectedPhones.length) return toast("⚠️ Select at least 1 ID!", "#f43f5e");
+        var cnt = parseInt(document.getElementById("inp-clean-count").value, 10) || 50;
+        for (var i = 0; i < selectedPhones.length; i++) {
+          var r = await apiCall("clean_oldest_channels", { phone: selectedPhones[i], count: cnt });
+          logTerm(r.summary || r.error || "Done");
+        }
+      });
+
+      // ====================================================================
+      // TAB 2: FIRST-DM SNIPER (0MS PRECISION)
+      // ====================================================================
       function setTimeInputOffset(addSeconds) {
         var target = new Date(getAccurateNowMs() + addSeconds * 1000);
         document.getElementById("inp-dm-time").value =
@@ -2234,125 +2883,6 @@ function renderPanel2UI() {
         }
       }
 
-      // ---- TAB 2: ADVANCED REFER BOT ----
-      async function runCountdown(seconds, titleText, subText) {
-        var box = document.getElementById("refer-timer-box");
-        box.style.display = "block";
-        document.getElementById("refer-timer-label").textContent = titleText;
-        document.getElementById("refer-timer-sub").textContent = subText;
-        for (var s = seconds; s > 0; s--) {
-          if (stopReferFlag) break;
-          document.getElementById("refer-timer-num").textContent = s + "s";
-          await sleep(1000);
-        }
-        box.style.display = "none";
-      }
-
-      document.getElementById("btn-stop-refer").addEventListener("click", function () {
-        stopReferFlag = true;
-        logTerm("⏹️ <b style='color:#f43f5e;'>Refer Pipeline Stopped.</b>");
-      });
-
-      document.getElementById("btn-start-refer").addEventListener("click", async function () {
-        var link = document.getElementById("inp-refer-link").value.trim();
-        var privDelay = Math.max(5, parseInt(document.getElementById("inp-priv-delay").value, 10) || 10);
-        var miniHold = Math.max(10, parseInt(document.getElementById("inp-miniapp-hold").value, 10) || 60);
-        var limitVal = parseInt(document.getElementById("inp-refer-limit").value, 10);
-
-        if (!link) return toast("⚠️ Paste a Bot Referral Link!", "#f43f5e");
-        var pool = accounts.map(function (a) { return a.phone; });
-        if (!isNaN(limitVal) && limitVal > 0 && limitVal < pool.length) pool = pool.slice(0, limitVal);
-        if (!pool.length) return toast("⚠️ No connected IDs!", "#f43f5e");
-
-        stopReferFlag = false;
-        this.disabled = true;
-        logTerm("🚀 <b>ADVANCED REFER STARTED</b> on <b>" + pool.length + " ID(s)</b> -> <code>" + link + "</code>");
-
-        for (var idx = 0; idx < pool.length; idx++) {
-          if (stopReferFlag) break;
-          var phone = pool[idx];
-          logTerm("━━━━ <b>[ID " + (idx + 1) + "/" + pool.length + "] " + phone + "</b> ━━━━");
-
-          var s1 = await apiCall("refer_step_start", { phone: phone, referLink: link });
-          if (!s1 || !s1.success) {
-            logTerm("🔴 <b>" + phone + " Error:</b> " + (s1 ? s1.error : "Failed"));
-            continue;
-          }
-          logTerm("🟢 Bot Replied | Public: <b>" + s1.publicChannels.length + "</b> | Private: <b>" + s1.privateChannels.length + "</b>");
-
-          if (s1.publicChannels.length > 0) {
-            var pubR = await apiCall("refer_step_join_public_batch", { phone: phone, channels: s1.publicChannels });
-            logTerm("📢 Public: " + (pubR.summary || "Done"));
-          }
-
-          for (var p = 0; p < s1.privateChannels.length; p++) {
-            if (stopReferFlag) break;
-            var prR = await apiCall("refer_step_join_private_one", { phone: phone, channelUrl: s1.privateChannels[p].url });
-            logTerm("🔐 Private (" + (p + 1) + "/" + s1.privateChannels.length + "): " + (prR.summary || "Done"));
-            if (p < s1.privateChannels.length - 1 && !stopReferFlag) {
-              await runCountdown(privDelay, "⏳ PRIVATE REQUEST ANTI-FLOOD", "Waiting " + privDelay + "s before next private join...");
-            }
-          }
-
-          if (stopReferFlag) break;
-
-          var lastBtn = s1.inlineButtons.length ? s1.inlineButtons[s1.inlineButtons.length - 1] : null;
-          var needContact = s1.hasContactShareButton;
-          var miniBtn = s1.miniAppButtons.length ? s1.miniAppButtons[s1.miniAppButtons.length - 1] : null;
-
-          if (lastBtn && (lastBtn.hasData || lastBtn.isMiniApp)) {
-            var s3 = await apiCall("refer_step_claim_and_check", { phone: phone, botUser: s1.botUser, msgId: s1.botMsgId, button: lastBtn });
-            logTerm("👆 Claim: " + (s3.summary || "Clicked"));
-            if (s3.hasContactShareButton) needContact = true;
-            if (s3.miniAppButton) miniBtn = s3.miniAppButton;
-          }
-
-          if (needContact && !stopReferFlag) {
-            var s4 = await apiCall("refer_step_share_contact", { phone: phone, botUser: s1.botUser });
-            logTerm("📱 Contact: " + (s4.summary || "Shared"));
-            if (s4.miniAppButton) miniBtn = s4.miniAppButton;
-          }
-
-          if ((miniBtn || s1.appShortName) && !stopReferFlag) {
-            var s5 = await apiCall("refer_step_open_miniapp", {
-              phone: phone,
-              botUser: s1.botUser,
-              appShortName: s1.appShortName || "",
-              startParam: s1.startParam || "",
-              miniAppButton: miniBtn || null
-            });
-            logTerm("🎮 Mini-App: " + (s5.summary || "Started"));
-            if (s5 && s5.success) {
-              var half = Math.floor(miniHold / 2);
-              await runCountdown(half, "🎮 MINI-APP OPEN (1/2)", "Keeping verification active...");
-              if (!stopReferFlag) {
-                await apiCall("refer_step_open_miniapp", {
-                  phone: phone,
-                  botUser: s1.botUser,
-                  appShortName: s1.appShortName || "",
-                  startParam: s1.startParam || "",
-                  miniAppButton: miniBtn || null,
-                  isHeartbeat: true
-                });
-                await runCountdown(miniHold - half, "🎮 MINI-APP OPEN (2/2)", "Auto-closing at 0s...");
-              }
-              logTerm("✅ Mini-App 60s Completed &amp; Auto-Closed!");
-            }
-          }
-        }
-        this.disabled = false;
-        toast("🎉 Advanced Refer Pipeline Done!", "#10b981");
-      });
-
-      document.getElementById("btn-clean-old-channels").addEventListener("click", async function () {
-        if (!selectedPhones.length) return toast("⚠️ Select at least 1 ID!", "#f43f5e");
-        var cnt = parseInt(document.getElementById("inp-clean-count").value, 10) || 50;
-        for (var i = 0; i < selectedPhones.length; i++) {
-          var r = await apiCall("clean_oldest_channels", { phone: selectedPhones[i], count: cnt });
-          logTerm(r.summary || r.error || "Done");
-        }
-      });
-
       // ---- TAB 3: BLOCK ALL BOTS & SUPER STYLISH FOLDERS ----
       document.getElementById("btn-block-all-bots").addEventListener("click", async function () {
         var phones = getDropdownOrChips("sel-blockbot-id");
@@ -2413,7 +2943,7 @@ function renderPanel2UI() {
       }
 
       document.getElementById("btn-clear-term").addEventListener("click", function () {
-        document.getElementById("term-box").innerHTML = "⚡ [TERMINAL CLEARED]";
+        document.getElementById("term-box").innerHTML = "🧠 [TERMINAL CLEARED]";
       });
 
       setInterval(function () {
@@ -2433,7 +2963,7 @@ function renderPanel2UI() {
 }
 
 // ============================================================================
-// 8. MAIN VERCEL SERVERLESS HANDLER (/api/panel2)
+// 7. MAIN VERCEL SERVERLESS HANDLER (/api/panel2)
 // ============================================================================
 async function handler(req, res) {
   res.setHeader("Access-Control-Allow-Origin", "*");
@@ -2442,17 +2972,9 @@ async function handler(req, res) {
 
   if (req.method === "OPTIONS") return res.status(200).end();
 
-  // 1. 24/7 BACKGROUND CRON SWEEP (?cron=1) — Fires Timed DMs even when website is CLOSED!
-  if (req.query && req.query.cron === "1") {
-    return await handleCronSniperSweep(req, res);
-  }
+  if (req.query && req.query.cron === "1") return await handleCronSniperSweep(req, res);
+  if (req.query && req.query.webhook === "1") return await handleTelegramBotWebhook(req, res);
 
-  // 2. DIRECT TELEGRAM BOT WEBHOOK (?webhook=1)
-  if (req.query && req.query.webhook === "1") {
-    return await handleTelegramBotWebhook(req, res);
-  }
-
-  // 3. WEBSITE UI ON BROWSER GET
   if (req.method === "GET") {
     res.setHeader("Content-Type", "text/html; charset=utf-8");
     return res.status(200).send(renderPanel2UI());
@@ -2476,7 +2998,16 @@ async function handler(req, res) {
         return { phone: a.phone, name: a.name || "User", username: a.username || "None" };
       });
       const botConfig = (await fbGet("panel2/bot_config")) || {};
-      return res.status(200).json({ success: true, accounts: safeAccs, botConfig: botConfig });
+      const aiConfig = (await fbGet("panel2/ai_config")) || {};
+      return res.status(200).json({ success: true, accounts: safeAccs, botConfig: botConfig, aiConfig: aiConfig });
+    }
+
+    if (action === "save_ai_config") {
+      await fbSet("panel2/ai_config", {
+        apiKey: String(body.apiKey || "").trim(),
+        model: String(body.model || "gemini-2.5-flash").trim()
+      });
+      return res.status(200).json({ success: true });
     }
 
     if (action === "setup_direct_bot") {
@@ -2512,11 +3043,246 @@ async function handler(req, res) {
       return res.status(200).json({ success: true, summary: "⏹️ Direct Bot Webhook Disabled." });
     }
 
+    // ---- GEMINI AI DECISION ENDPOINT ----
+    if (action === "refer_ai_decide") {
+      const aiConfig = (await fbGet("panel2/ai_config")) || {};
+      const decision = await askGeminiNextStep(aiConfig, body.state || {});
+      return res.status(200).json({ success: true, decision: decision });
+    }
+
     const allAccounts = await loadAllAccounts();
     const defaultApi = (await fbGet("panel/api_config")) || {};
     function findAcc(phone) { return allAccounts.find(function (a) { return a.phone === phone; }); }
 
-    // ---- BLOCK ALL BOTS API ----
+    // ---- AI REFER STEP 1: /start + SMART 1-10s POLLING + DEEP ENTITY EXTRACTION ----
+    if (action === "refer_ai_start") {
+      const acc = findAcc(body.phone);
+      if (!acc) return res.status(200).json({ success: false, error: "Account not found" });
+      const parsed = parseReferBotLink(body.referLink);
+      if (!parsed.botUser) return res.status(200).json({ success: false, error: "Invalid Refer Link" });
+
+      const client = await connectAccount(acc, defaultApi);
+      try {
+        const botEntity = await client.getInputEntity(parsed.botUser);
+        const beforeMsgs = await client.getMessages(botEntity, { limit: 1 });
+        const prevMaxId = beforeMsgs && beforeMsgs[0] ? Number(beforeMsgs[0].id) : 0;
+
+        if (parsed.startParam) {
+          await client.invoke(new Api.messages.StartBot({
+            bot: botEntity,
+            peer: botEntity,
+            startParam: parsed.startParam,
+            randomId: BigInt(Math.floor(Math.random() * 1e12))
+          }));
+        } else {
+          await client.sendMessage(botEntity, { message: "/start" });
+        }
+
+        const polled = await waitForBotReply(client, botEntity, prevMaxId, null, null, null, 10000);
+        const state = extractDeepStateFromMessages(polled.messages, parsed.botUser);
+
+        return res.status(200).json({
+          success: true,
+          botUser: parsed.botUser,
+          appShortName: parsed.appShortName,
+          startParam: parsed.startParam,
+          replyType: polled.replyType,
+          state: state
+        });
+      } finally {
+        await safeDisconnect(client);
+      }
+    }
+
+    // ---- AI REFER: CLICK INLINE BUTTON + SMART 1-10s POLLING ----
+    if (action === "refer_ai_click_inline") {
+      const acc = findAcc(body.phone);
+      if (!acc) return res.status(200).json({ success: false, summary: "Account missing" });
+
+      const client = await connectAccount(acc, defaultApi);
+      try {
+        const botEntity = await client.getInputEntity(body.botUser);
+        const btn = body.button || {};
+        let callbackAlert = "";
+        let callbackUrl = "";
+        let summary = "👆 Clicked [" + (btn.text || "Button") + "]";
+
+        if (btn.hasData && btn.dataHex) {
+          try {
+            const cb = await client.invoke(new Api.messages.GetBotCallbackAnswer({
+              peer: botEntity,
+              msgId: Number(btn.msgId || body.msgId),
+              data: Buffer.from(btn.dataHex, "hex")
+            }));
+            if (cb && cb.message) {
+              callbackAlert = String(cb.message);
+              summary += " ➔ Alert: " + callbackAlert;
+            }
+            if (cb && cb.url) {
+              callbackUrl = String(cb.url);
+            }
+          } catch (cbErr) {
+            summary += " (Bot processed)";
+          }
+        }
+
+        const polled = await waitForBotReply(
+          client,
+          botEntity,
+          Number(body.prevMaxMsgId || 0),
+          Number(btn.msgId || 0),
+          body.prevEditDate !== undefined ? Number(body.prevEditDate) : null,
+          body.prevText !== undefined ? String(body.prevText) : null,
+          10000
+        );
+        const newState = extractDeepStateFromMessages(polled.messages, body.botUser);
+
+        return res.status(200).json({
+          success: true,
+          summary: summary,
+          callbackAlert: callbackAlert,
+          callbackUrl: callbackUrl,
+          state: newState
+        });
+      } finally {
+        await safeDisconnect(client);
+      }
+    }
+
+    // ---- AI REFER: SHARE CONTACT + SMART 1-10s POLLING ----
+    if (action === "refer_ai_share_contact") {
+      const acc = findAcc(body.phone);
+      if (!acc) return res.status(200).json({ success: false, summary: "Account missing" });
+
+      const client = await connectAccount(acc, defaultApi);
+      try {
+        const me = await client.getMe();
+        const botEntity = await client.getInputEntity(body.botUser);
+        await client.invoke(new Api.messages.SendMedia({
+          peer: botEntity,
+          media: new Api.InputMediaContact({
+            phoneNumber: String(me.phone || acc.phone).replace("+", ""),
+            firstName: me.firstName || acc.name || "User",
+            lastName: me.lastName || "",
+            vcard: ""
+          }),
+          message: "",
+          randomId: BigInt(Math.floor(Math.random() * 1e12))
+        }));
+
+        const polled = await waitForBotReply(client, botEntity, Number(body.prevMaxMsgId || 0), null, null, null, 10000);
+        const newState = extractDeepStateFromMessages(polled.messages, body.botUser);
+        return res.status(200).json({ success: true, summary: "📱 Contact Shared (" + acc.phone + ")", state: newState });
+      } finally {
+        await safeDisconnect(client);
+      }
+    }
+
+    // ---- AI REFER: SEND TEXT / CAPTCHA / REPLY BUTTON + SMART 1-10s POLLING ----
+    if (action === "refer_ai_send_text") {
+      const acc = findAcc(body.phone);
+      if (!acc) return res.status(200).json({ success: false, summary: "Account missing" });
+
+      const client = await connectAccount(acc, defaultApi);
+      try {
+        const botEntity = await client.getInputEntity(body.botUser);
+        await client.sendMessage(botEntity, { message: String(body.text || "") });
+        const polled = await waitForBotReply(client, botEntity, Number(body.prevMaxMsgId || 0), null, null, null, 10000);
+        const newState = extractDeepStateFromMessages(polled.messages, body.botUser);
+        return res.status(200).json({ success: true, summary: "💬 Sent [" + body.text + "]", state: newState });
+      } finally {
+        await safeDisconnect(client);
+      }
+    }
+
+    // ---- AI REFER: GET REAL SIGNED MINI-APP WEBVIEW URL ----
+    if (action === "refer_ai_get_miniapp_url") {
+      const acc = findAcc(body.phone);
+      if (!acc) return res.status(200).json({ success: false, error: "Account missing" });
+
+      const client = await connectAccount(acc, defaultApi);
+      try {
+        const botEntity = await client.getInputEntity(body.botUser);
+        const webViewUrl = await fetchRealMiniAppWebViewUrl(
+          client,
+          botEntity,
+          body.appShortName || "",
+          body.startParam || "",
+          body.miniAppButton || null
+        );
+        if (!webViewUrl) {
+          return res.status(200).json({ success: false, error: "No Mini-App WebView URL returned by Telegram" });
+        }
+        return res.status(200).json({ success: true, webViewUrl: webViewUrl });
+      } finally {
+        await safeDisconnect(client);
+      }
+    }
+
+    // ---- AI REFER: REFRESH CHAT STATE AFTER 60s MINI-APP CLOSE ----
+    if (action === "refer_ai_refresh_chat") {
+      const acc = findAcc(body.phone);
+      if (!acc) return res.status(200).json({ success: false });
+      const client = await connectAccount(acc, defaultApi);
+      try {
+        const botEntity = await client.getInputEntity(body.botUser);
+        const msgs = await client.getMessages(botEntity, { limit: 6 });
+        return res.status(200).json({ success: true, state: extractDeepStateFromMessages(msgs, body.botUser) });
+      } finally {
+        await safeDisconnect(client);
+      }
+    }
+
+    // ---- JOIN PUBLIC / ADDLIST BATCH (INSTANT) ----
+    if (action === "refer_step_join_public_batch") {
+      const acc = findAcc(body.phone);
+      const channels = Array.isArray(body.channels) ? body.channels : [];
+      if (!acc) return res.status(200).json({ success: false, summary: "Account missing" });
+      const client = await connectAccount(acc, defaultApi);
+      let joined = 0;
+      let autoCleaned = 0;
+      let errList = [];
+      try {
+        for (let i = 0; i < channels.length; i++) {
+          try {
+            const r = await joinSingleChannelWithAutoClean(client, channels[i].url, false);
+            if (r.joined) joined++;
+            if (r.autoCleaned) autoCleaned += r.autoCleaned;
+          } catch (e) {
+            errList.push(channels[i].text + ": " + (e.message || "Fail"));
+          }
+        }
+        return res.status(200).json({
+          success: true,
+          summary:
+            "Joined " + joined + "/" + channels.length + " Public" +
+            (autoCleaned ? " (Auto-cleaned " + autoCleaned + " old)" : "") +
+            (errList.length ? " | ⚠️ " + errList.slice(0, 2).join(", ") : "")
+        });
+      } finally {
+        await safeDisconnect(client);
+      }
+    }
+
+    // ---- JOIN SINGLE PRIVATE / REQUEST CHANNEL ----
+    if (action === "refer_step_join_private_one") {
+      const acc = findAcc(body.phone);
+      if (!acc) return res.status(200).json({ success: false, summary: "Account missing" });
+      const client = await connectAccount(acc, defaultApi);
+      try {
+        const r = await joinSingleChannelWithAutoClean(client, body.channelUrl, true);
+        return res.status(200).json({
+          success: true,
+          summary: "🟢 " + r.status + (r.autoCleaned ? " (Auto-cleaned " + r.autoCleaned + " old)" : "")
+        });
+      } catch (e) {
+        return res.status(200).json({ success: false, summary: "⚠️ " + (e.message || "Join failed") });
+      } finally {
+        await safeDisconnect(client);
+      }
+    }
+
+    // ---- BLOCK ALL BOTS, SUPER STYLISH FOLDERS & OLDEST 50 CLEANER ----
     if (action === "block_all_bots") {
       const acc = findAcc(body.phone);
       if (!acc) return res.status(200).json({ success: false, error: "Account not found" });
@@ -2526,7 +3292,7 @@ async function handler(req, res) {
         const summary =
           "🚫 <b>" + escapeHtml(acc.name || acc.phone) + ":</b> Found <b>" + r.totalBotsFound +
           "</b> bots ➔ Blocked &amp; Deleted <b>" + r.blockedCount + "</b>" +
-          (r.errors.length ? " | ⚠️ Errors: " + escapeHtml(r.errors.join("; ")) : " (0 Bots Left!)");
+          (r.errors.length ? " | ⚠️ " + escapeHtml(r.errors.join("; ")) : " (0 Bots Left!)");
         await notifyAdminBot(summary);
         return res.status(200).json({ success: true, summary: summary });
       } catch (e) {
@@ -2538,7 +3304,6 @@ async function handler(req, res) {
       }
     }
 
-    // ---- SUPER STYLISH FOLDERS API ----
     if (action === "make_stylish_folders") {
       const acc = findAcc(body.phone);
       if (!acc) return res.status(200).json({ success: false, error: "Account not found" });
@@ -2555,222 +3320,6 @@ async function handler(req, res) {
         const errTxt = "🔴 <b>Folders Error (" + escapeHtml(acc.phone) + "):</b> " + escapeHtml(e.message);
         await notifyAdminBot(errTxt);
         return res.status(200).json({ success: false, error: errTxt });
-      } finally {
-        await safeDisconnect(client);
-      }
-    }
-
-    // ---- REFER BOT STEPS ----
-    if (action === "refer_step_start") {
-      const acc = findAcc(body.phone);
-      if (!acc) return res.status(200).json({ success: false, error: "Account not found" });
-      const parsed = parseReferBotLink(body.referLink);
-      if (!parsed.botUser) return res.status(200).json({ success: false, error: "Invalid Refer Link" });
-
-      const client = await connectAccount(acc, defaultApi);
-      try {
-        const botEntity = await client.getInputEntity(parsed.botUser);
-        if (parsed.startParam) {
-          await client.invoke(new Api.messages.StartBot({
-            bot: botEntity,
-            peer: botEntity,
-            startParam: parsed.startParam,
-            randomId: BigInt(Math.floor(Math.random() * 1e12))
-          }));
-        } else {
-          await client.sendMessage(botEntity, { message: "/start" });
-        }
-        await sleepMs(1600);
-        const msgs = await client.getMessages(botEntity, { limit: 4 });
-
-        let bestMsg = msgs && msgs[0] ? msgs[0] : null;
-        let combined = { inlineButtons: [], publicChannels: [], privateChannels: [], miniAppButtons: [], hasContactShareButton: false };
-
-        if (msgs && msgs.length) {
-          for (let i = 0; i < msgs.length; i++) {
-            const c = extractMessageControls(msgs[i]);
-            if (c.hasContactShareButton) combined.hasContactShareButton = true;
-            if (c.inlineButtons.length > 0 && combined.inlineButtons.length === 0) {
-              bestMsg = msgs[i];
-              combined.inlineButtons = c.inlineButtons;
-              combined.publicChannels = c.publicChannels;
-              combined.privateChannels = c.privateChannels;
-              combined.miniAppButtons = c.miniAppButtons;
-            }
-          }
-        }
-
-        return res.status(200).json({
-          success: true,
-          botUser: parsed.botUser,
-          appShortName: parsed.appShortName,
-          startParam: parsed.startParam,
-          botMsgId: bestMsg ? bestMsg.id : 0,
-          inlineButtons: combined.inlineButtons,
-          publicChannels: combined.publicChannels,
-          privateChannels: combined.privateChannels,
-          miniAppButtons: combined.miniAppButtons,
-          hasContactShareButton: combined.hasContactShareButton
-        });
-      } finally {
-        await safeDisconnect(client);
-      }
-    }
-
-    if (action === "refer_step_join_public_batch") {
-      const acc = findAcc(body.phone);
-      const channels = Array.isArray(body.channels) ? body.channels : [];
-      if (!acc) return res.status(200).json({ success: false, summary: "Account missing" });
-      const client = await connectAccount(acc, defaultApi);
-      let joined = 0;
-      let autoCleaned = 0;
-      try {
-        for (let i = 0; i < channels.length; i++) {
-          try {
-            const r = await joinSingleChannelWithAutoClean(client, channels[i].url, false);
-            if (r.joined) joined++;
-            if (r.autoCleaned) autoCleaned += r.autoCleaned;
-          } catch (e) {}
-        }
-        return res.status(200).json({
-          success: true,
-          summary: "Joined " + joined + "/" + channels.length + " Public" + (autoCleaned ? " (Cleaned " + autoCleaned + " old)" : "")
-        });
-      } finally {
-        await safeDisconnect(client);
-      }
-    }
-
-    if (action === "refer_step_join_private_one") {
-      const acc = findAcc(body.phone);
-      if (!acc) return res.status(200).json({ success: false, summary: "Account missing" });
-      const client = await connectAccount(acc, defaultApi);
-      try {
-        const r = await joinSingleChannelWithAutoClean(client, body.channelUrl, true);
-        return res.status(200).json({
-          success: true,
-          summary: "🟢 " + r.status + (r.autoCleaned ? " (Cleaned " + r.autoCleaned + " old)" : "")
-        });
-      } catch (e) {
-        return res.status(200).json({ success: false, summary: "⚠️ " + (e.message || "Join failed") });
-      } finally {
-        await safeDisconnect(client);
-      }
-    }
-
-    if (action === "refer_step_claim_and_check") {
-      const acc = findAcc(body.phone);
-      if (!acc) return res.status(200).json({ success: false, summary: "Account missing" });
-      const client = await connectAccount(acc, defaultApi);
-      try {
-        const botEntity = await client.getInputEntity(body.botUser);
-        const btn = body.button || {};
-        let summary = "";
-        if (btn.hasData && btn.dataHex) {
-          try {
-            const cb = await client.invoke(new Api.messages.GetBotCallbackAnswer({
-              peer: botEntity,
-              msgId: Number(body.msgId),
-              data: Buffer.from(btn.dataHex, "hex")
-            }));
-            summary = "🟢 Clicked [" + btn.text + "]" + (cb && cb.message ? " ➔ " + cb.message : "");
-          } catch (cbErr) {
-            summary = "👆 Pressed [" + btn.text + "]";
-          }
-        }
-        await sleepMs(1600);
-        const newMsgs = await client.getMessages(botEntity, { limit: 3 });
-        let hasContact = false;
-        let miniAppBtn = null;
-        if (newMsgs && newMsgs.length) {
-          for (let i = 0; i < newMsgs.length; i++) {
-            const c = extractMessageControls(newMsgs[i]);
-            if (c.hasContactShareButton) hasContact = true;
-            if (c.miniAppButtons.length > 0 && !miniAppBtn) miniAppBtn = c.miniAppButtons[c.miniAppButtons.length - 1];
-          }
-        }
-        return res.status(200).json({ success: true, summary: summary, hasContactShareButton: hasContact, miniAppButton: miniAppBtn });
-      } finally {
-        await safeDisconnect(client);
-      }
-    }
-
-    if (action === "refer_step_share_contact") {
-      const acc = findAcc(body.phone);
-      if (!acc) return res.status(200).json({ success: false, summary: "Account missing" });
-      const client = await connectAccount(acc, defaultApi);
-      try {
-        const me = await client.getMe();
-        const botEntity = await client.getInputEntity(body.botUser);
-        await client.invoke(new Api.messages.SendMedia({
-          peer: botEntity,
-          media: new Api.InputMediaContact({
-            phoneNumber: String(me.phone || acc.phone).replace("+", ""),
-            firstName: me.firstName || acc.name || "User",
-            lastName: me.lastName || "",
-            vcard: ""
-          }),
-          message: "",
-          randomId: BigInt(Math.floor(Math.random() * 1e12))
-        }));
-        await sleepMs(1600);
-        const newMsgs = await client.getMessages(botEntity, { limit: 3 });
-        let miniAppBtn = null;
-        if (newMsgs && newMsgs.length) {
-          for (let i = 0; i < newMsgs.length; i++) {
-            const c = extractMessageControls(newMsgs[i]);
-            if (c.miniAppButtons.length > 0) {
-              miniAppBtn = c.miniAppButtons[c.miniAppButtons.length - 1];
-              break;
-            }
-          }
-        }
-        return res.status(200).json({ success: true, summary: "📱 Contact Shared (" + acc.phone + ")", miniAppButton: miniAppBtn });
-      } finally {
-        await safeDisconnect(client);
-      }
-    }
-
-    if (action === "refer_step_open_miniapp") {
-      const acc = findAcc(body.phone);
-      if (!acc) return res.status(200).json({ success: false, summary: "Account missing" });
-      const client = await connectAccount(acc, defaultApi);
-      try {
-        const botEntity = await client.getInputEntity(body.botUser);
-        const maBtn = body.miniAppButton || null;
-        let openedUrl = "";
-        if (body.appShortName && Api.messages.RequestAppWebView && Api.InputBotAppShortName) {
-          try {
-            const r1 = await client.invoke(new Api.messages.RequestAppWebView({
-              peer: botEntity,
-              app: new Api.InputBotAppShortName({ botId: botEntity, shortName: body.appShortName }),
-              startParam: body.startParam || undefined,
-              platform: "android",
-              writeAllowed: true
-            }));
-            if (r1 && r1.url) openedUrl = r1.url;
-          } catch (e) {}
-        }
-        if (!openedUrl) {
-          try {
-            const r2 = await client.invoke(new Api.messages.RequestWebView({
-              peer: botEntity,
-              bot: botEntity,
-              platform: "android",
-              fromBotMenu: !maBtn || !maBtn.url,
-              url: (maBtn && maBtn.url) ? maBtn.url : undefined,
-              startParam: body.startParam || undefined
-            }));
-            if (r2 && r2.url) openedUrl = r2.url;
-          } catch (e) {}
-        }
-        if (openedUrl && openedUrl.startsWith("http")) {
-          try { await fetch(openedUrl, { headers: { "User-Agent": "Mozilla/5.0 (Linux; Android 14; SM-S928B)" } }); } catch (e) {}
-        }
-        return res.status(200).json({
-          success: true,
-          summary: body.isHeartbeat ? "💓 Mini-App Keep-Alive Sent!" : "🎮 Mini-App Started!"
-        });
       } finally {
         await safeDisconnect(client);
       }
