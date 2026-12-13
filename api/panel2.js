@@ -121,7 +121,6 @@ function escapeHtml(str) {
 // ============================================================================
 // 2. DISABLED SERVER PRE-CHECK + PER-ID ISOLATED VIRTUAL CHROME PROXY
 // ============================================================================
-// Never fetch verification URLs from Vercel AWS IP during pre-check (prevents false VPN detection!)
 async function inspectMiniAppUrlHealth() {
   return { ok: true, status: 200, host: "", blocksIframe: false, error: "" };
 }
@@ -178,7 +177,6 @@ async function handleMiniAppProxy(req, res) {
 
     let html = await upstream.text();
 
-    // PER-ID ISOLATED CHROME PROFILE + FINGERPRINT + STORAGE SANDBOX INJECTION
     const profilePayload = JSON.stringify({
       key: profile.profileKey,
       code: profile.code,
@@ -199,7 +197,6 @@ async function handleMiniAppProxy(req, res) {
       "(function(){" +
       "var P=" + profilePayload + ";" +
       "try{" +
-      // 1. Isolated per-ID Virtual localStorage, sessionStorage & Cookie Jar (Profile A never shares data with B or C!)
       "var memLS={},memSS={},memCK={};" +
       "var makeStore=function(bag){return{" +
       "getItem:function(k){return Object.prototype.hasOwnProperty.call(bag,k)?bag[k]:null;}," +
@@ -212,7 +209,6 @@ async function handleMiniAppProxy(req, res) {
       "try{Object.defineProperty(window,'localStorage',{value:makeStore(memLS),configurable:true});}catch(e){}" +
       "try{Object.defineProperty(window,'sessionStorage',{value:makeStore(memSS),configurable:true});}catch(e){}" +
       "try{Object.defineProperty(document,'cookie',{get:function(){return Object.keys(memCK).map(function(k){return k+'='+memCK[k];}).join('; ');},set:function(v){var p=String(v).split(';')[0].split('=');if(p[0])memCK[p[0].trim()]=(p.slice(1).join('=')||'').trim();},configurable:true});}catch(e){}" +
-      // 2. Per-ID Unique Chrome Navigator, Screen & Hardware Fingerprint
       "try{Object.defineProperty(navigator,'userAgent',{get:function(){return P.ua;},configurable:true});}catch(e){}" +
       "try{Object.defineProperty(navigator,'appVersion',{get:function(){return P.ua.replace('Mozilla/','');},configurable:true});}catch(e){}" +
       "try{Object.defineProperty(navigator,'hardwareConcurrency',{get:function(){return P.cores;},configurable:true});}catch(e){}" +
@@ -223,7 +219,6 @@ async function handleMiniAppProxy(req, res) {
       "try{Object.defineProperty(screen,'availWidth',{get:function(){return P.w;},configurable:true});}catch(e){}" +
       "try{Object.defineProperty(screen,'availHeight',{get:function(){return P.h;},configurable:true});}catch(e){}" +
       "try{Object.defineProperty(window,'devicePixelRatio',{get:function(){return P.dpr;},configurable:true});}catch(e){}" +
-      // 3. Per-ID Canvas & WebGL Fingerprint Uniqueness
       "if(window.HTMLCanvasElement&&HTMLCanvasElement.prototype.toDataURL){" +
       "var origTDU=HTMLCanvasElement.prototype.toDataURL;" +
       "HTMLCanvasElement.prototype.toDataURL=function(){try{var ctx=this.getContext('2d');if(ctx){ctx.fillStyle='rgba(0,0,0,0.004)';ctx.fillText(P.key+P.seed,1,1);}}catch(e){}return origTDU.apply(this,arguments);};" +
@@ -232,7 +227,6 @@ async function handleMiniAppProxy(req, res) {
       "var origGP=WebGLRenderingContext.prototype.getParameter;" +
       "WebGLRenderingContext.prototype.getParameter=function(param){if(param===37445)return P.gpuV;if(param===37446)return P.gpuR;return origGP.apply(this,arguments);};" +
       "}" +
-      // 4. Popup Blocker & Parent Notifier
       "window.open=function(u){try{window.parent.postMessage({type:'MINIAPP_POPUP_BLOCKED',url:String(u||'')},'*');}catch(e){}return null;};" +
       "document.addEventListener('click',function(ev){var a=ev.target&&ev.target.closest?ev.target.closest('a'):null;if(a&&a.target==='_blank'){a.target='_self';}},true);" +
       "window.parent.postMessage({type:'MINIAPP_LOADED',status:" + status + ",host:" + JSON.stringify(hostName) + ",profile:P.code},'*');" +
@@ -277,7 +271,6 @@ async function connectAccount(acc, defaultApiConfig, idxHint) {
   if (!apiId || !apiHash || !acc.session) {
     throw new Error("Missing session or API_ID/API_HASH for " + (acc.phone || "ID"));
   }
-  // Each Telegram ID connects with its own dedicated Device Profile (A, B, C...)!
   const prof = getVirtualProfileForPhone(acc.phone, idxHint);
   const client = new TelegramClient(new StringSession(acc.session), apiId, apiHash, {
     connectionRetries: 2,
@@ -1531,7 +1524,7 @@ function renderPanel2UI() {
     </div>
   </div>
 
-  <!-- 1C. PER-ID ISOLATED CHROME MINI-APP VIEWER (DESTROYS & REBUILDS FRESH CONTAINER PER ID!) -->
+  <!-- 1C. PER-ID ISOLATED CHROME MINI-APP VIEWER -->
   <div id="real-miniapp-modal" class="hidden">
     <div class="miniapp-modal-box">
       <div class="miniapp-modal-head">
@@ -1987,7 +1980,6 @@ function renderPanel2UI() {
         var phone = (accObj && accObj.phone) ? accObj.phone : "";
         activeMiniAppUrl = webViewUrl;
 
-        // Manual Cloned-Chrome mode or Airplane Mode IP Pause
         if (engineMode === "MANUAL_EXTERNAL" || wantIpPause) {
           var choice = await waitForUserIpPause(pLabel, phone, webViewUrl, engineMode === "MANUAL_EXTERNAL");
           if (choice === "SKIP" || engineMode === "MANUAL_EXTERNAL" || stopReferFlag) {
@@ -2006,7 +1998,6 @@ function renderPanel2UI() {
         var modeBadge = document.getElementById("ma-mode-badge");
         var urlBar = document.getElementById("ma-url-bar");
 
-        // Destroy any previous iframe completely so old state is 100% wiped!
         host.innerHTML = "";
         var freshFrame = document.createElement("iframe");
         freshFrame.className = "miniapp-iframe";
@@ -2016,14 +2007,13 @@ function renderPanel2UI() {
 
         var finalSrc = webViewUrl;
         if (engineMode === "VIRTUAL_CHROME_PROXY") {
-          // Virtual Chrome A/B/C Proxy: Unique UA + Screen + Canvas/WebGL + Isolated Cookie/Storage per ID!
           var hashIdx = webViewUrl.indexOf("#");
           var basePart = hashIdx !== -1 ? webViewUrl.substring(0, hashIdx) : webViewUrl;
           var hashPart = hashIdx !== -1 ? webViewUrl.substring(hashIdx) : "";
           finalSrc = "/api/panel2?miniapp_proxy=1&pid=" + encodeURIComponent(phone) + "&pidx=" + accIndex + "&u=" + encodeURIComponent(basePart) + hashPart;
           modeBadge.textContent = "🎭 VIRTUAL CHROME " + pCode;
         } else {
-          // Fresh Ephemeral Direct Container: Chrome `credentialless` = New isolated Cookies & Storage + Real Indian SIM IP!
+          // Fresh Ephemeral Direct Container: Chrome credentialless = New isolated Cookies & Storage + Real Indian SIM IP!
           freshFrame.setAttribute("credentialless", "");
           try { freshFrame.credentialless = true; } catch (e) {}
           modeBadge.textContent = "🛡️ EPHEMERAL CHROME " + pCode;
@@ -2054,7 +2044,6 @@ function renderPanel2UI() {
           await sleep(1000);
         }
 
-        // Completely destroy container so Profile B starts 100% fresh!
         freshFrame.src = "about:blank";
         host.innerHTML = "";
         modal.classList.add("hidden");
