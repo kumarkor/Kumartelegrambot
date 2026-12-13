@@ -8,6 +8,49 @@ const DB_URL = "https://kumartelegrambot-default-rtdb.firebaseio.com";
 const MASTER_PIN = "252010";
 const NETWORK_LEAD_MS = 120;
 
+// 16 DISTINCT VIRTUAL CHROME & ANDROID PROFILES (PROFILE A, B, C ... P)
+const CHROME_PROFILES = [
+  { code: "A", label: "Chrome A • Galaxy S24 Ultra", deviceModel: "Samsung SM-S928B", systemVersion: "Android 14", chromeVer: "128.0.6613.127", w: 412, h: 915, dpr: 3.5, mem: 8, cores: 8, gpuVendor: "Qualcomm", gpuRenderer: "Adreno (TM) 750" },
+  { code: "B", label: "Chrome B • OnePlus 12", deviceModel: "OnePlus CPH2573", systemVersion: "Android 14", chromeVer: "127.0.6533.103", w: 412, h: 919, dpr: 3.5, mem: 12, cores: 8, gpuVendor: "Qualcomm", gpuRenderer: "Adreno (TM) 750" },
+  { code: "C", label: "Chrome C • Google Pixel 8", deviceModel: "Google Pixel 8", systemVersion: "Android 14", chromeVer: "129.0.6668.70", w: 412, h: 915, dpr: 2.625, mem: 8, cores: 8, gpuVendor: "ARM", gpuRenderer: "Mali-G715" },
+  { code: "D", label: "Chrome D • Xiaomi 14", deviceModel: "Xiaomi 23127PN0CG", systemVersion: "Android 14", chromeVer: "126.0.6478.186", w: 393, h: 873, dpr: 3, mem: 12, cores: 8, gpuVendor: "Qualcomm", gpuRenderer: "Adreno (TM) 750" },
+  { code: "E", label: "Chrome E • Redmi Note 13 Pro", deviceModel: "Redmi 2312DRA50I", systemVersion: "Android 14", chromeVer: "125.0.6422.165", w: 393, h: 873, dpr: 3, mem: 8, cores: 8, gpuVendor: "Qualcomm", gpuRenderer: "Adreno (TM) 710" },
+  { code: "F", label: "Chrome F • Vivo V30", deviceModel: "vivo V2318", systemVersion: "Android 14", chromeVer: "128.0.6613.88", w: 384, h: 854, dpr: 3, mem: 8, cores: 8, gpuVendor: "Qualcomm", gpuRenderer: "Adreno (TM) 720" },
+  { code: "G", label: "Chrome G • Realme GT 6T", deviceModel: "realme RMX3853", systemVersion: "Android 14", chromeVer: "127.0.6533.84", w: 412, h: 919, dpr: 3, mem: 8, cores: 8, gpuVendor: "Qualcomm", gpuRenderer: "Adreno (TM) 732" },
+  { code: "H", label: "Chrome H • Nothing Phone 2", deviceModel: "Nothing A065", systemVersion: "Android 14", chromeVer: "129.0.6668.54", w: 412, h: 915, dpr: 2.625, mem: 12, cores: 8, gpuVendor: "Qualcomm", gpuRenderer: "Adreno (TM) 730" },
+  { code: "I", label: "Chrome I • Poco F6", deviceModel: "POCO 24069PC21I", systemVersion: "Android 14", chromeVer: "126.0.6478.122", w: 393, h: 873, dpr: 3, mem: 8, cores: 8, gpuVendor: "Qualcomm", gpuRenderer: "Adreno (TM) 735" },
+  { code: "J", label: "Chrome J • iQOO Neo 9 Pro", deviceModel: "iQOO I2304", systemVersion: "Android 14", chromeVer: "128.0.6613.99", w: 412, h: 915, dpr: 3, mem: 8, cores: 8, gpuVendor: "Qualcomm", gpuRenderer: "Adreno (TM) 740" },
+  { code: "K", label: "Chrome K • Moto Edge 50 Pro", deviceModel: "motorola XT2403-1", systemVersion: "Android 14", chromeVer: "127.0.6533.110", w: 412, h: 915, dpr: 2.75, mem: 8, cores: 8, gpuVendor: "Qualcomm", gpuRenderer: "Adreno (TM) 720" },
+  { code: "L", label: "Chrome L • Galaxy A55 5G", deviceModel: "Samsung SM-A556E", systemVersion: "Android 14", chromeVer: "128.0.6613.114", w: 384, h: 854, dpr: 2.8125, mem: 8, cores: 8, gpuVendor: "Samsung", gpuRenderer: "Xclipse 530" },
+  { code: "M", label: "Chrome M • OnePlus Nord 4", deviceModel: "OnePlus CPH2661", systemVersion: "Android 14", chromeVer: "129.0.6668.81", w: 412, h: 919, dpr: 3, mem: 8, cores: 8, gpuVendor: "Qualcomm", gpuRenderer: "Adreno (TM) 732" },
+  { code: "N", label: "Chrome N • OPPO Reno 12", deviceModel: "OPPO CPH2625", systemVersion: "Android 14", chromeVer: "126.0.6478.134", w: 393, h: 873, dpr: 2.75, mem: 8, cores: 8, gpuVendor: "ARM", gpuRenderer: "Mali-G615" },
+  { code: "O", label: "Chrome O • Galaxy M35", deviceModel: "Samsung SM-M356B", systemVersion: "Android 14", chromeVer: "127.0.6533.64", w: 384, h: 854, dpr: 2.8125, mem: 6, cores: 8, gpuVendor: "ARM", gpuRenderer: "Mali-G68" },
+  { code: "P", label: "Chrome P • Redmi 13C", deviceModel: "Redmi 23100RN82L", systemVersion: "Android 13", chromeVer: "125.0.6422.147", w: 360, h: 800, dpr: 2, mem: 6, cores: 8, gpuVendor: "ARM", gpuRenderer: "Mali-G52" }
+];
+
+function getVirtualProfileForPhone(phoneStr, indexHint) {
+  const digits = String(phoneStr || "").replace(/\D/g, "");
+  let hash = 0;
+  for (let i = 0; i < digits.length; i++) {
+    hash = ((hash * 31) + digits.charCodeAt(i)) % 1000003;
+  }
+  const idx = typeof indexHint === "number" && indexHint >= 0
+    ? (indexHint % CHROME_PROFILES.length)
+    : (hash % CHROME_PROFILES.length);
+  const base = CHROME_PROFILES[idx];
+  const androidNum = base.systemVersion.replace("Android ", "");
+  const modelToken = base.deviceModel.split(" ").slice(1).join(" ") || base.deviceModel;
+  const ua =
+    "Mozilla/5.0 (Linux; Android " + androidNum + "; " + modelToken + ") " +
+    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/" + base.chromeVer + " Mobile Safari/537.36";
+
+  return Object.assign({}, base, {
+    profileKey: "prof_" + (digits || ("idx_" + idx)),
+    seed: (hash % 997) + 17,
+    userAgent: ua
+  });
+}
+
 async function fbGet(path) {
   try {
     const res = await fetch(DB_URL + "/" + path + ".json");
@@ -76,60 +119,19 @@ function escapeHtml(str) {
 }
 
 // ============================================================================
-// 2. SMART MINI-APP PRE-CHECK & SAFE PROXY (ZERO POPUP + ZERO SAD-FACE)
+// 2. DISABLED SERVER PRE-CHECK + PER-ID ISOLATED VIRTUAL CHROME PROXY
 // ============================================================================
-async function inspectMiniAppUrlHealth(rawUrl) {
-  const hashIdx = rawUrl.indexOf("#");
-  const basePart = hashIdx !== -1 ? rawUrl.substring(0, hashIdx) : rawUrl;
-  let hostName = "";
-  try {
-    hostName = new URL(basePart).hostname;
-  } catch (e) {
-    return { ok: false, status: 400, host: "invalid", blocksIframe: false, error: "Invalid URL" };
-  }
-
-  try {
-    const r = await withTimeout(
-      fetch(basePart, {
-        method: "GET",
-        redirect: "follow",
-        headers: {
-          "User-Agent": "Mozilla/5.0 (Linux; Android 14; SM-S928B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36",
-          "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-          "X-Requested-With": "org.telegram.messenger"
-        }
-      }),
-      7000,
-      "Target site timed out"
-    );
-
-    const xfo = String(r.headers.get("x-frame-options") || "").toLowerCase();
-    const csp = String(r.headers.get("content-security-policy") || "").toLowerCase();
-    const blocksIframe =
-      xfo.indexOf("deny") !== -1 ||
-      xfo.indexOf("sameorigin") !== -1 ||
-      (csp.indexOf("frame-ancestors") !== -1 && csp.indexOf("frame-ancestors *") === -1);
-
-    return {
-      ok: r.status < 400,
-      status: r.status,
-      host: hostName,
-      blocksIframe: blocksIframe,
-      error: r.status >= 400 ? ("Target server (" + hostName + ") returned HTTP " + r.status) : ""
-    };
-  } catch (err) {
-    return {
-      ok: false,
-      status: 502,
-      host: hostName,
-      blocksIframe: false,
-      error: err.message || "Unreachable"
-    };
-  }
+// Never fetch verification URLs from Vercel AWS IP during pre-check (prevents false VPN detection!)
+async function inspectMiniAppUrlHealth() {
+  return { ok: true, status: 200, host: "", blocksIframe: false, error: "" };
 }
 
 async function handleMiniAppProxy(req, res) {
   const rawTarget = String((req.query && req.query.u) || "").trim();
+  const pid = String((req.query && req.query.pid) || "").trim();
+  const idxHint = req.query && req.query.pidx !== undefined ? parseInt(req.query.pidx, 10) : -1;
+  const profile = getVirtualProfileForPhone(pid, isNaN(idxHint) ? -1 : idxHint);
+
   if (!rawTarget || !/^https?:\/\//i.test(rawTarget)) {
     res.setHeader("Content-Type", "text/html; charset=utf-8");
     return res.status(200).send("<html><body style='background:#070b18;color:#fda4af;font-family:monospace;padding:20px;'>Invalid URL</body></html>");
@@ -151,7 +153,7 @@ async function handleMiniAppProxy(req, res) {
       fetch(rawTarget, {
         redirect: "follow",
         headers: {
-          "User-Agent": "Mozilla/5.0 (Linux; Android 14; SM-S928B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36",
+          "User-Agent": profile.userAgent,
           "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
           "Accept-Language": "en-IN,en;q=0.9",
           "X-Requested-With": "org.telegram.messenger"
@@ -168,21 +170,74 @@ async function handleMiniAppProxy(req, res) {
         "<!DOCTYPE html><html><body style='margin:0;background:#070b18;color:#fff;font-family:monospace;display:flex;align-items:center;justify-content:center;height:100vh;text-align:center;padding:20px;'>" +
         "<div><div style='font-size:34px;margin-bottom:10px;'>⚠️</div>" +
         "<div style='color:#fda4af;font-size:15px;font-weight:bold;'>TARGET SITE HTTP " + status + "</div>" +
-        "<div style='color:#94a3b8;font-size:12px;margin-top:6px;'>" + escapeHtml(hostName) + " returned server error.<br>Skipping automatically...</div></div>" +
+        "<div style='color:#94a3b8;font-size:12px;margin-top:6px;'>" + escapeHtml(hostName) + " returned server error.<br>Try Ephemeral Direct Mode for real SIM IP!</div></div>" +
         "<script>try{window.parent.postMessage({type:'MINIAPP_HTTP_ERROR',status:" + status + ",host:" + JSON.stringify(hostName) + "},'*');}catch(e){}</script>" +
         "</body></html>"
       );
     }
 
     let html = await upstream.text();
+
+    // PER-ID ISOLATED CHROME PROFILE + FINGERPRINT + STORAGE SANDBOX INJECTION
+    const profilePayload = JSON.stringify({
+      key: profile.profileKey,
+      code: profile.code,
+      ua: profile.userAgent,
+      w: profile.w,
+      h: profile.h,
+      dpr: profile.dpr,
+      mem: profile.mem,
+      cores: profile.cores,
+      gpuV: profile.gpuVendor,
+      gpuR: profile.gpuRenderer,
+      seed: profile.seed
+    });
+
     const guardScript =
       "<base href='" + originBase.replace(/'/g, "") + "'>" +
       "<script>" +
+      "(function(){" +
+      "var P=" + profilePayload + ";" +
       "try{" +
+      // 1. Isolated per-ID Virtual localStorage, sessionStorage & Cookie Jar (Profile A never shares data with B or C!)
+      "var memLS={},memSS={},memCK={};" +
+      "var makeStore=function(bag){return{" +
+      "getItem:function(k){return Object.prototype.hasOwnProperty.call(bag,k)?bag[k]:null;}," +
+      "setItem:function(k,v){bag[String(k)]=String(v);}," +
+      "removeItem:function(k){delete bag[String(k)];}," +
+      "clear:function(){for(var x in bag)delete bag[x];}," +
+      "key:function(i){return Object.keys(bag)[i]||null;}," +
+      "get length(){return Object.keys(bag).length;}" +
+      "};};" +
+      "try{Object.defineProperty(window,'localStorage',{value:makeStore(memLS),configurable:true});}catch(e){}" +
+      "try{Object.defineProperty(window,'sessionStorage',{value:makeStore(memSS),configurable:true});}catch(e){}" +
+      "try{Object.defineProperty(document,'cookie',{get:function(){return Object.keys(memCK).map(function(k){return k+'='+memCK[k];}).join('; ');},set:function(v){var p=String(v).split(';')[0].split('=');if(p[0])memCK[p[0].trim()]=(p.slice(1).join('=')||'').trim();},configurable:true});}catch(e){}" +
+      // 2. Per-ID Unique Chrome Navigator, Screen & Hardware Fingerprint
+      "try{Object.defineProperty(navigator,'userAgent',{get:function(){return P.ua;},configurable:true});}catch(e){}" +
+      "try{Object.defineProperty(navigator,'appVersion',{get:function(){return P.ua.replace('Mozilla/','');},configurable:true});}catch(e){}" +
+      "try{Object.defineProperty(navigator,'hardwareConcurrency',{get:function(){return P.cores;},configurable:true});}catch(e){}" +
+      "try{Object.defineProperty(navigator,'deviceMemory',{get:function(){return P.mem;},configurable:true});}catch(e){}" +
+      "try{Object.defineProperty(navigator,'platform',{get:function(){return 'Linux armv8l';},configurable:true});}catch(e){}" +
+      "try{Object.defineProperty(screen,'width',{get:function(){return P.w;},configurable:true});}catch(e){}" +
+      "try{Object.defineProperty(screen,'height',{get:function(){return P.h;},configurable:true});}catch(e){}" +
+      "try{Object.defineProperty(screen,'availWidth',{get:function(){return P.w;},configurable:true});}catch(e){}" +
+      "try{Object.defineProperty(screen,'availHeight',{get:function(){return P.h;},configurable:true});}catch(e){}" +
+      "try{Object.defineProperty(window,'devicePixelRatio',{get:function(){return P.dpr;},configurable:true});}catch(e){}" +
+      // 3. Per-ID Canvas & WebGL Fingerprint Uniqueness
+      "if(window.HTMLCanvasElement&&HTMLCanvasElement.prototype.toDataURL){" +
+      "var origTDU=HTMLCanvasElement.prototype.toDataURL;" +
+      "HTMLCanvasElement.prototype.toDataURL=function(){try{var ctx=this.getContext('2d');if(ctx){ctx.fillStyle='rgba(0,0,0,0.004)';ctx.fillText(P.key+P.seed,1,1);}}catch(e){}return origTDU.apply(this,arguments);};" +
+      "}" +
+      "if(window.WebGLRenderingContext&&WebGLRenderingContext.prototype.getParameter){" +
+      "var origGP=WebGLRenderingContext.prototype.getParameter;" +
+      "WebGLRenderingContext.prototype.getParameter=function(param){if(param===37445)return P.gpuV;if(param===37446)return P.gpuR;return origGP.apply(this,arguments);};" +
+      "}" +
+      // 4. Popup Blocker & Parent Notifier
       "window.open=function(u){try{window.parent.postMessage({type:'MINIAPP_POPUP_BLOCKED',url:String(u||'')},'*');}catch(e){}return null;};" +
       "document.addEventListener('click',function(ev){var a=ev.target&&ev.target.closest?ev.target.closest('a'):null;if(a&&a.target==='_blank'){a.target='_self';}},true);" +
-      "window.parent.postMessage({type:'MINIAPP_LOADED',status:" + status + ",host:" + JSON.stringify(hostName) + "},'*');" +
+      "window.parent.postMessage({type:'MINIAPP_LOADED',status:" + status + ",host:" + JSON.stringify(hostName) + ",profile:P.code},'*');" +
       "}catch(e){}" +
+      "})();" +
       "</script>";
 
     if (/<head[^>]*>/i.test(html)) {
@@ -216,16 +271,18 @@ async function loadAllAccounts() {
   return accounts.filter(Boolean);
 }
 
-async function connectAccount(acc, defaultApiConfig) {
+async function connectAccount(acc, defaultApiConfig, idxHint) {
   const apiId = Number(acc.apiId || (defaultApiConfig && defaultApiConfig.apiId));
   const apiHash = String(acc.apiHash || (defaultApiConfig && defaultApiConfig.apiHash) || "");
   if (!apiId || !apiHash || !acc.session) {
     throw new Error("Missing session or API_ID/API_HASH for " + (acc.phone || "ID"));
   }
+  // Each Telegram ID connects with its own dedicated Device Profile (A, B, C...)!
+  const prof = getVirtualProfileForPhone(acc.phone, idxHint);
   const client = new TelegramClient(new StringSession(acc.session), apiId, apiHash, {
     connectionRetries: 2,
-    deviceModel: "Samsung SM-S928B",
-    systemVersion: "Android 14",
+    deviceModel: prof.deviceModel,
+    systemVersion: prof.systemVersion,
     appVersion: "10.14.5",
     langCode: "en",
     systemLangCode: "en-US"
@@ -399,7 +456,6 @@ function extractDeepStateFromMessages(msgs, currentBotUser) {
     const msgTxt = String(msg.message || "");
     if (msgTxt) combinedTexts.push("[Msg#" + msg.id + "]: " + msgTxt);
 
-    // Hidden blue hyperlinks (MessageEntityTextUrl / MessageEntityUrl)
     const entities = Array.isArray(msg.entities) ? msg.entities : [];
     for (let eIdx = 0; eIdx < entities.length; eIdx++) {
       const ent = entities[eIdx];
@@ -880,9 +936,9 @@ async function executePrecisionFirstDm(allAccounts, defaultApi, job) {
 
   const readyClients = [];
   const connectErrors = [];
-  await Promise.allSettled(pool.map(async function (acc) {
+  await Promise.allSettled(pool.map(async function (acc, idx) {
     try {
-      const client = await connectAccount(acc, defaultApi);
+      const client = await connectAccount(acc, defaultApi, idx);
       try {
         const peer = await resolveDmTarget(client, target);
         readyClients.push({ acc: acc, client: client, peer: peer });
@@ -1094,7 +1150,8 @@ async function handleTelegramBotWebhook(req, res) {
     }
     let out = "📱 <b>CONNECTED ACCOUNTS (" + allAccounts.length + ")</b>\n\n";
     for (let i = 0; i < allAccounts.length; i++) {
-      out += "<b>[" + (i + 1) + "]</b> " + escapeHtml(allAccounts[i].name || "ID") + " — <code>" + escapeHtml(allAccounts[i].phone) + "</code>\n";
+      const p = getVirtualProfileForPhone(allAccounts[i].phone, i);
+      out += "<b>[" + p.code + "]</b> " + escapeHtml(allAccounts[i].name || "ID") + " — <code>" + escapeHtml(allAccounts[i].phone) + "</code> (<i>" + escapeHtml(p.deviceModel) + "</i>)\n";
     }
     await replyBot(out, BOT_MAIN_KB);
     return res.status(200).json({ ok: true });
@@ -1266,9 +1323,9 @@ async function handleTelegramBotWebhook(req, res) {
     const aiCfg = (await fbGet("panel2/ai_config")) || {};
     await replyBot("🧠 <b>Running AI Refer on " + allAccounts.length + " ID(s)...</b>", BOT_MAIN_KB);
     const logs = [];
-    await Promise.allSettled(allAccounts.map(function (acc) {
+    await Promise.allSettled(allAccounts.map(function (acc, accIdx) {
       return withTimeout((async function () {
-        const client = await connectAccount(acc, defaultApi);
+        const client = await connectAccount(acc, defaultApi, accIdx);
         try {
           const botEntity = await client.getInputEntity(parsed.botUser);
           const pre = await client.getMessages(botEntity, { limit: 1 });
@@ -1340,9 +1397,9 @@ async function handleTelegramBotWebhook(req, res) {
     const pool = picked.isAll ? allAccounts : allAccounts.filter(function (a) { return picked.phones.indexOf(a.phone) !== -1; });
     await replyBot("⏳ <b>Running task on " + escapeHtml(picked.label) + "...</b>", BOT_MAIN_KB);
     const reportLines = [];
-    await Promise.allSettled(pool.map(function (acc) {
+    await Promise.allSettled(pool.map(function (acc, accIdx) {
       return withTimeout((async function () {
-        const client = await connectAccount(acc, defaultApi);
+        const client = await connectAccount(acc, defaultApi, accIdx);
         try {
           if (modeStep === "blockbots_pick_id") {
             const r = await blockAllBotsOnAccount(client);
@@ -1370,7 +1427,7 @@ async function handleTelegramBotWebhook(req, res) {
 }
 
 // ============================================================================
-// 7. PANEL 2 WEB UI (SMART DIRECT/PROXY MINI-APP + ZERO POPUPS + HTTP 500 SKIP)
+// 7. PANEL 2 WEB UI (PER-ID ISOLATED CHROME A/B/C + EPHEMERAL CONTAINER + IP PAUSE)
 // ============================================================================
 function renderPanel2UI() {
   return String.raw`<!DOCTYPE html>
@@ -1378,36 +1435,39 @@ function renderPanel2UI() {
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>⚡ PANEL 2 • GEMINI AI REFER, SMART MINI-APP &amp; 0MS SNIPER ⚡</title>
+  <title>⚡ PANEL 2 • PER-ID CHROME A/B/C MINI-APP &amp; 0MS SNIPER ⚡</title>
   <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@600;800;900&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet" />
   <style>
     :root{--bg-base:#040611;--bg-card:rgba(13,19,39,.94);--bg-input:#060916;--accent:#00f0ff;--accent-glow:rgba(0,240,255,.38);--gold:#f59e0b;--success:#10b981;--danger:#f43f5e;--purple:#a855f7;--text-main:#fff;--text-sub:#cbd5e1;--text-dim:#94a3b8;--border-glass:rgba(0,240,255,.25);--border-strong:rgba(0,240,255,.78)}
     *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
     body{background:var(--bg-base);color:var(--text-main);font-family:'Plus Jakarta Sans',sans-serif;min-height:100vh;overflow-x:hidden;background-image:radial-gradient(circle at 12% 10%,rgba(0,240,255,.14) 0%,transparent 35%),radial-gradient(circle at 88% 85%,rgba(168,85,247,.16) 0%,transparent 35%);background-attachment:fixed}
-    #vault-lock,#real-miniapp-modal{position:fixed;inset:0;z-index:99999;background:radial-gradient(circle at top,#121c3c 0%,#03050d 100%);display:flex;align-items:center;justify-content:center;padding:16px;transition:opacity .3s,visibility .3s}
-    #vault-lock.unlocked,#real-miniapp-modal.hidden{opacity:0;visibility:hidden;pointer-events:none}
-    .vault-card{width:100%;max-width:410px;background:rgba(11,16,34,.96);border:2px solid var(--border-strong);border-radius:26px;padding:28px 22px;text-align:center;box-shadow:0 0 60px var(--accent-glow)}
+    #vault-lock,#real-miniapp-modal,#ip-pause-modal{position:fixed;inset:0;z-index:99999;background:radial-gradient(circle at top,#121c3c 0%,#03050d 100%);display:flex;align-items:center;justify-content:center;padding:16px;transition:opacity .3s,visibility .3s}
+    #vault-lock.unlocked,#real-miniapp-modal.hidden,#ip-pause-modal.hidden{opacity:0;visibility:hidden;pointer-events:none}
+    .vault-card{width:100%;max-width:420px;background:rgba(11,16,34,.96);border:2px solid var(--border-strong);border-radius:26px;padding:28px 22px;text-align:center;box-shadow:0 0 60px var(--accent-glow)}
     .vault-badge{display:inline-block;padding:6px 14px;border-radius:99px;background:rgba(0,240,255,.14);border:1px solid var(--accent);color:var(--accent);font-family:'JetBrains Mono',monospace;font-size:11px;font-weight:800;margin-bottom:12px}
     .vault-title{font-family:'Orbitron',sans-serif;font-size:20px;font-weight:900;color:#fff;margin-bottom:6px}
-    .miniapp-modal-box{width:100%;max-width:460px;height:86vh;background:#070b18;border:2px solid var(--success);border-radius:22px;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 0 60px rgba(16,185,129,.45)}
-    .miniapp-modal-head{padding:12px 14px;background:#0d152a;border-bottom:1px solid var(--border-glass);display:flex;align-items:center;justify-content:space-between;gap:8px}
-    .miniapp-url-bar{padding:6px 12px;background:#050814;border-bottom:1px solid rgba(255,255,255,.08);font-family:'JetBrains Mono',monospace;font-size:10.5px;color:#94a3b8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-    .miniapp-iframe{flex:1;width:100%;border:none;background:#070b18}
+    .miniapp-modal-box{width:100%;max-width:460px;height:88vh;background:#070b18;border:2px solid var(--success);border-radius:22px;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 0 60px rgba(16,185,129,.45)}
+    .miniapp-modal-head{padding:11px 14px;background:#0d152a;border-bottom:1px solid var(--border-glass);display:flex;align-items:center;justify-content:space-between;gap:8px}
+    .miniapp-profile-strip{padding:6px 12px;background:rgba(168,85,247,.18);border-bottom:1px solid rgba(168,85,247,.4);font-family:'JetBrains Mono',monospace;font-size:10.5px;color:#e9d5ff;display:flex;align-items:center;justify-content:space-between;gap:8px}
+    .miniapp-url-bar{padding:5px 12px;background:#050814;border-bottom:1px solid rgba(255,255,255,.08);font-family:'JetBrains Mono',monospace;font-size:10px;color:#94a3b8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    #miniapp-frame-host{flex:1;width:100%;display:flex;background:#070b18}
+    .miniapp-iframe{flex:1;width:100%;height:100%;border:none;background:#070b18}
     .shell{max-width:1220px;margin:0 auto;padding:16px 14px 90px}
     .header-bar{background:linear-gradient(135deg,rgba(16,24,48,.96),rgba(7,11,24,.96));border:1.5px solid var(--border-strong);border-radius:22px;padding:18px 22px;margin-bottom:16px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px}
     .header-left{display:flex;align-items:center;gap:14px}
     .logo-box{width:54px;height:54px;border-radius:16px;background:linear-gradient(135deg,#00f0ff,#a855f7);display:flex;align-items:center;justify-content:center;font-size:26px}
-    .header-left h1{font-family:'Orbitron',sans-serif;font-size:16.5px;color:var(--accent)}
+    .header-left h1{font-family:'Orbitron',sans-serif;font-size:16px;color:var(--accent)}
     .header-left p{font-size:12px;color:var(--text-sub);margin-top:3px}
     .clock-sync-box{background:#050a18;border:1px solid var(--success);border-radius:12px;padding:8px 14px;font-family:'JetBrains Mono',monospace;font-size:12px;color:#34d399;font-weight:800}
     .selector-bar{background:var(--bg-card);border:1.5px solid var(--border-strong);border-radius:20px;padding:14px 18px;margin-bottom:16px}
     .selector-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:10px}
     .selector-head span{font-size:13px;font-weight:800;color:var(--accent)}
     .chips-wrap{display:flex;flex-wrap:wrap;gap:8px}
-    .acc-chip{display:inline-flex;align-items:center;gap:7px;background:var(--bg-input);border:1.5px solid var(--border-glass);color:var(--text-sub);padding:7px 12px;border-radius:11px;font-family:'JetBrains Mono',monospace;font-size:11.5px;font-weight:700;cursor:pointer;user-select:none}
+    .acc-chip{display:inline-flex;align-items:center;gap:7px;background:var(--bg-input);border:1.5px solid var(--border-glass);color:var(--text-sub);padding:7px 12px;border-radius:11px;font-family:'JetBrains Mono',monospace;font-size:11px;font-weight:700;cursor:pointer;user-select:none}
     .acc-chip.selected{background:rgba(16,185,129,.18);border-color:var(--success);color:#fff}
     .acc-chip .dot{width:8px;height:8px;border-radius:50%;background:#64748b}
     .acc-chip.selected .dot{background:var(--success)}
+    .prof-pill{background:rgba(168,85,247,.25);border:1px solid #a855f7;color:#e9d5ff;padding:1px 6px;border-radius:6px;font-size:10px;font-weight:800}
     .nav-tabs{display:grid;grid-template-columns:repeat(auto-fit,minmax(195px,1fr));gap:9px;margin-bottom:16px}
     .nav-btn{background:var(--bg-card);border:1px solid var(--border-glass);border-radius:14px;padding:13px 10px;color:var(--text-sub);font-size:12px;font-weight:800;cursor:pointer;text-align:center}
     .nav-btn.active{background:linear-gradient(135deg,#00f0ff,#8b5cf6);color:#030712;border-color:#fff}
@@ -1419,9 +1479,11 @@ function renderPanel2UI() {
     .tag{background:rgba(0,240,255,.14);border:1px solid var(--accent);color:var(--accent);padding:3px 10px;border-radius:99px;font-family:'JetBrains Mono',monospace;font-size:10.5px;font-weight:800}
     .field{margin-bottom:13px}
     .field label{display:block;font-size:11px;font-weight:800;color:var(--text-sub);margin-bottom:5px;text-transform:uppercase}
-    .inp,.txtarea,.sel{width:100%;padding:13px 15px;background:var(--bg-input);border:1.5px solid var(--border-glass);border-radius:13px;color:#fff;font-family:'JetBrains Mono',monospace;font-size:13.5px;outline:none}
+    .inp,.txtarea,.sel{width:100%;padding:13px 15px;background:var(--bg-input);border:1.5px solid var(--border-glass);border-radius:13px;color:#fff;font-family:'JetBrains Mono',monospace;font-size:13px;outline:none}
     .inp:focus,.txtarea:focus,.sel:focus{border-color:var(--accent)}
     .txtarea{min-height:95px;resize:vertical}
+    .check-row{display:flex;align-items:center;gap:10px;padding:10px 12px;background:rgba(245,158,11,.1);border:1px solid rgba(245,158,11,.45);border-radius:12px;margin-bottom:13px;cursor:pointer;font-size:12px;color:#fde68a;font-weight:700}
+    .check-row input{width:18px;height:18px;accent-color:#f59e0b}
     .btn{width:100%;padding:13px 16px;border:none;border-radius:13px;font-family:'Plus Jakarta Sans',sans-serif;font-size:13px;font-weight:800;text-transform:uppercase;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;margin-bottom:8px}
     .btn-cyan{background:linear-gradient(90deg,#00f0ff,#0284c7);color:#020617}
     .btn-green{background:linear-gradient(90deg,#10b981,#059669);color:#fff}
@@ -1429,7 +1491,7 @@ function renderPanel2UI() {
     .btn-red{background:linear-gradient(90deg,#f43f5e,#e11d48);color:#fff}
     .btn-purple{background:linear-gradient(90deg,#8b5cf6,#ec4899);color:#fff}
     .btn-outline{background:rgba(255,255,255,.05);border:1px solid var(--border-glass);color:var(--accent)}
-    .btn-sm{width:auto;padding:7px 13px;font-size:11px;margin-bottom:0;border-radius:9px}
+    .btn-sm{width:auto;padding:7px 12px;font-size:11px;margin-bottom:0;border-radius:9px}
     .pipeline-monitor{background:#03060f;border:1.5px solid var(--border-strong);border-radius:16px;padding:14px;font-family:'JetBrains Mono',monospace;font-size:12px;color:#bae6fd;max-height:310px;overflow-y:auto;line-height:1.65;white-space:pre-wrap}
     .log-line{padding-left:8px;border-left:3px solid var(--accent);margin-bottom:7px}
     .miniapp-timer-box{display:none;margin-top:12px;padding:16px;border-radius:16px;background:rgba(16,185,129,.14);border:2px solid var(--success);text-align:center;font-family:'JetBrains Mono',monospace}
@@ -1443,6 +1505,7 @@ function renderPanel2UI() {
   </style>
 </head>
 <body>
+  <!-- 1. MASTER PIN LOCK -->
   <div id="vault-lock">
     <div class="vault-card">
       <div class="vault-badge">🔐 PANEL 2 SECURITY VAULT</div>
@@ -1454,18 +1517,39 @@ function renderPanel2UI() {
     </div>
   </div>
 
-  <!-- SMART IN-APP MINI-APP VIEWER (AUTO DIRECT OR PROXY, ZERO POPUPS!) -->
+  <!-- 1B. AIRPLANE MODE IP SWITCH PAUSE MODAL (PER ID A, B, C) -->
+  <div id="ip-pause-modal" class="hidden">
+    <div class="vault-card" style="border-color:var(--gold);">
+      <div class="vault-badge" style="border-color:var(--gold);color:#fde68a;" id="ip-pause-profile-badge">✈️ NEW CHROME PROFILE READY</div>
+      <div class="vault-title" style="font-size:18px;">SWITCH IP FOR FRESH DEVICE</div>
+      <p style="font-size:12.5px;color:var(--text-sub);margin:10px 0 16px;line-height:1.55;" id="ip-pause-text">
+        Toggle <b>✈️ Airplane Mode ON/OFF</b> for 3 seconds to get a fresh Indian SIM IP for this ID, then tap Continue!
+      </p>
+      <button type="button" class="btn btn-green" id="btn-ip-continue">▶️ IP CHANGED — OPEN MINI-APP NOW</button>
+      <button type="button" class="btn btn-outline" id="btn-ip-copy-link">📋 COPY MINI-APP LINK (FOR CLONED CHROME)</button>
+      <button type="button" class="btn btn-red" id="btn-ip-skip">⏭️ SKIP THIS MINI-APP</button>
+    </div>
+  </div>
+
+  <!-- 1C. PER-ID ISOLATED CHROME MINI-APP VIEWER (DESTROYS & REBUILDS FRESH CONTAINER PER ID!) -->
   <div id="real-miniapp-modal" class="hidden">
     <div class="miniapp-modal-box">
       <div class="miniapp-modal-head">
         <div>
-          <div style="font-size:12px;font-weight:800;color:#34d399;" id="ma-modal-title">🎮 REAL MINI-APP LIVE</div>
+          <div style="font-size:12px;font-weight:800;color:#34d399;" id="ma-modal-title">🎮 CHROME PROFILE A</div>
           <div style="font-size:11px;color:#cbd5e1;font-family:monospace;" id="ma-modal-timer">Closing in 60s...</div>
         </div>
-        <button type="button" class="btn btn-red btn-sm" id="btn-ma-close-now">✖ SKIP / DONE</button>
+        <div style="display:flex;gap:6px;">
+          <button type="button" class="btn btn-gold btn-sm" id="btn-ma-copy-url">📋 COPY</button>
+          <button type="button" class="btn btn-red btn-sm" id="btn-ma-close-now">✖ DONE</button>
+        </div>
       </div>
-      <div class="miniapp-url-bar" id="ma-url-bar">🛡️ Smart In-App Mode</div>
-      <iframe id="real-miniapp-iframe" class="miniapp-iframe" sandbox="allow-scripts allow-same-origin allow-forms"></iframe>
+      <div class="miniapp-profile-strip">
+        <span id="ma-profile-label">📱 Chrome A • Galaxy S24 Ultra</span>
+        <span id="ma-mode-badge" style="color:#34d399;font-weight:800;">EPHEMERAL ISOLATED</span>
+      </div>
+      <div class="miniapp-url-bar" id="ma-url-bar">Loading...</div>
+      <div id="miniapp-frame-host"></div>
     </div>
   </div>
 
@@ -1474,8 +1558,8 @@ function renderPanel2UI() {
       <div class="header-left">
         <div class="logo-box">🧠</div>
         <div>
-          <h1>KUMAR PANEL 2 • AI REFER &amp; 0MS DM SNIPER</h1>
-          <p>Zero Popups • Smart Direct/Proxy Mini-App • HTTP 500 Auto-Skip • Hidden Links • 0ms Sniper</p>
+          <h1>KUMAR PANEL 2 • PER-ID CHROME A/B/C &amp; 0MS SNIPER</h1>
+          <p>Unique Chrome Profile per ID (A, B, C...) • Fresh Isolated Container • Zero Vercel VPN Flag • 0ms Sniper</p>
         </div>
       </div>
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
@@ -1486,7 +1570,7 @@ function renderPanel2UI() {
 
     <div class="selector-bar">
       <div class="selector-head">
-        <span>📱 SHARED FIREBASE IDs (<b id="lbl-sel-count">0/0</b> SELECTED)</span>
+        <span>📱 SHARED FIREBASE IDs WITH DEDICATED CHROME PROFILES (<b id="lbl-sel-count">0/0</b> SELECTED)</span>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
           <button type="button" class="btn btn-green btn-sm" id="btn-sel-all">✅ SELECT ALL</button>
           <button type="button" class="btn btn-outline btn-sm" id="btn-sel-none">❌ CLEAR</button>
@@ -1497,7 +1581,7 @@ function renderPanel2UI() {
     </div>
 
     <div class="nav-tabs">
-      <button type="button" class="nav-btn active" data-pane="pane-refer">🧠 1. AI REFER &amp; MINI-APP</button>
+      <button type="button" class="nav-btn active" data-pane="pane-refer">🧠 1. AI REFER &amp; CHROME A/B/C</button>
       <button type="button" class="nav-btn" data-pane="pane-dm">⏰ 2. FIRST-DM SNIPER (0MS)</button>
       <button type="button" class="nav-btn" data-pane="pane-clean-folder">🚫 3. BLOCK BOTS &amp; FOLDERS</button>
       <button type="button" class="nav-btn" data-pane="pane-bot">🤖 4. DIRECT BOT &amp; CRON</button>
@@ -1505,33 +1589,55 @@ function renderPanel2UI() {
 
     <div class="card">
       <div class="card-head">
-        <div class="card-title">🖥️ LIVE AI THINKING &amp; AUTOMATION TERMINAL</div>
+        <div class="card-title">🖥️ LIVE AI THINKING &amp; PER-ID CHROME TERMINAL</div>
         <button type="button" class="btn btn-outline btn-sm" id="btn-clear-term">🧹 CLEAR</button>
       </div>
-      <div class="pipeline-monitor" id="term-box">🧠 [PANEL 2 ONLINE]: Zero-Popup Smart Mini-App Engine &amp; HTTP 500 Shield Active!</div>
+      <div class="pipeline-monitor" id="term-box">🧠 [PANEL 2 ONLINE]: Per-ID Isolated Chrome Profiles (A, B, C...) Ready! Vercel Pre-Check Disabled (No AWS VPN Flag).</div>
     </div>
 
-    <!-- TAB 1: AI REFER BOT -->
+    <!-- TAB 1: AI REFER BOT + PER-ID CHROME ISOLATION -->
     <div id="pane-refer" class="pane active">
       <div class="grid-2">
         <div class="card" style="border-color:var(--success);">
           <div class="card-head">
-            <div class="card-title" style="color:#34d399;">🚀 LAUNCH AI REFER PIPELINE</div>
-            <span class="tag" style="border-color:var(--success);color:#34d399;">SMART ENGINE</span>
+            <div class="card-title" style="color:#34d399;">🚀 LAUNCH AI REFER (PER-ID CHROME A/B/C)</div>
+            <span class="tag" style="border-color:var(--success);color:#34d399;">ISOLATED PROFILES</span>
           </div>
-          <div class="field"><label>1. BOT REFERRAL LINK</label><input type="text" id="inp-refer-link" class="inp" placeholder="https://t.me/RewardsEarnsBot?start=123456" /></div>
+
+          <div class="field">
+            <label>1. BOT REFERRAL LINK</label>
+            <input type="text" id="inp-refer-link" class="inp" placeholder="https://t.me/BounceCashBot?start=123456" />
+          </div>
+
+          <div class="field">
+            <label>2. PER-ID CHROME MINI-APP ISOLATION MODE</label>
+            <select id="sel-miniapp-engine" class="sel">
+              <option value="EPHEMERAL_DIRECT">🛡️ Fresh Ephemeral Chrome Container (Real SIM IP + New Cookies/Storage per ID — Best for tgmythos/VPN Check!)</option>
+              <option value="VIRTUAL_CHROME_PROXY">🎭 Virtual Chrome Profile A/B/C Proxy (Unique UA + Screen + Canvas/WebGL + Isolated Storage per ID)</option>
+              <option value="MANUAL_EXTERNAL">📱 Pause &amp; Copy Link per ID (Open in Cloned Chrome / Brave / Firefox manually)</option>
+            </select>
+          </div>
+
+          <label class="check-row">
+            <input type="checkbox" id="chk-ip-pause" />
+            <span>✈️ Pause before each ID's Mini-App (so you can toggle Airplane Mode ON/OFF for fresh SIM IP!)</span>
+          </label>
+
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
-            <div class="field"><label>2. PRIVATE DELAY (SEC)</label><input type="number" id="inp-priv-delay" class="inp" value="10" min="5" max="60" /></div>
-            <div class="field"><label>3. MINI-APP HOLD (SEC)</label><input type="number" id="inp-miniapp-hold" class="inp" value="60" min="10" max="180" /></div>
+            <div class="field"><label>3. PRIVATE DELAY (SEC)</label><input type="number" id="inp-priv-delay" class="inp" value="10" min="5" max="60" /></div>
+            <div class="field"><label>4. MINI-APP HOLD (SEC)</label><input type="number" id="inp-miniapp-hold" class="inp" value="60" min="10" max="180" /></div>
           </div>
+
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
-            <div class="field"><label>4. MAX ROUNDS PER ID</label><input type="number" id="inp-max-rounds" class="inp" value="6" min="2" max="12" /></div>
-            <div class="field"><label>5. LIMIT IDs (BLANK=ALL)</label><input type="number" id="inp-refer-limit" class="inp" placeholder="ALL" min="1" /></div>
+            <div class="field"><label>5. MAX ROUNDS PER ID</label><input type="number" id="inp-max-rounds" class="inp" value="6" min="2" max="12" /></div>
+            <div class="field"><label>6. LIMIT IDs (BLANK=ALL)</label><input type="number" id="inp-refer-limit" class="inp" placeholder="ALL" min="1" /></div>
           </div>
+
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
             <button type="button" class="btn btn-green" id="btn-start-refer">🚀 START AI REFER</button>
             <button type="button" class="btn btn-red" id="btn-stop-refer">⏹️ STOP</button>
           </div>
+
           <div class="miniapp-timer-box" id="refer-timer-box">
             <div style="font-size:12px;color:#cbd5e1;" id="refer-timer-label">⏳ ACTIVE</div>
             <div class="miniapp-timer-num" id="refer-timer-num">10s</div>
@@ -1655,6 +1761,8 @@ function renderPanel2UI() {
       var stopReferFlag = false;
       var skipMiniAppHoldFlag = false;
       var miniAppErrorDetected = false;
+      var activeMiniAppUrl = "";
+      var ipPauseResolver = null;
       var activeSnipers = {};
 
       var cronFullUrl = window.location.origin + "/api/panel2?cron=1";
@@ -1693,11 +1801,11 @@ function renderPanel2UI() {
         if (!d || typeof d !== "object") return;
         if (d.type === "MINIAPP_HTTP_ERROR") {
           miniAppErrorDetected = true;
-          logTerm("⚠️ <b style='color:#fda4af;'>Target Site Error:</b> <code>" + (d.host || "Site") + "</code> HTTP <b>" + d.status + "</b> — skipping!");
+          logTerm("⚠️ <b style='color:#fda4af;'>Target Site Error:</b> <code>" + (d.host || "Site") + "</code> HTTP <b>" + d.status + "</b>");
         } else if (d.type === "MINIAPP_POPUP_BLOCKED") {
-          logTerm("🛡️ Blocked popup inside Mini-App");
+          logTerm("🛡️ Blocked external popup inside Mini-App");
         } else if (d.type === "MINIAPP_LOADED") {
-          logTerm("🟢 <b>Mini-App Loaded:</b> <code>" + (d.host || "") + "</code> (HTTP " + d.status + ")");
+          logTerm("🟢 <b>Virtual Chrome " + (d.profile || "") + " Loaded:</b> <code>" + (d.host || "") + "</code> (HTTP " + d.status + ")");
         }
       });
 
@@ -1793,7 +1901,7 @@ function renderPanel2UI() {
         for (var i = 0; i < accounts.length; i++) {
           var opt = document.createElement("option");
           opt.value = accounts[i].phone;
-          opt.textContent = "📱 #" + (i + 1) + " " + (accounts[i].name || "User") + " (" + accounts[i].phone + ")";
+          opt.textContent = "[" + (accounts[i].profileCode || "A") + "] #" + (i + 1) + " " + (accounts[i].name || "User") + " (" + accounts[i].phone + ")";
           sel.appendChild(opt);
         }
         if (cur) sel.value = cur;
@@ -1815,7 +1923,10 @@ function renderPanel2UI() {
             var isSel = selectedPhones.indexOf(acc.phone) !== -1;
             var chip = document.createElement("div");
             chip.className = "acc-chip" + (isSel ? " selected" : "");
-            chip.innerHTML = '<span class="dot"></span><span>#' + (idx + 1) + ' ' + (acc.name || "ID") + ' (' + acc.phone.slice(-4) + ')</span>';
+            chip.innerHTML =
+              '<span class="dot"></span>' +
+              '<span class="prof-pill">CHROME ' + (acc.profileCode || "A") + '</span>' +
+              '<span>' + (acc.name || "ID") + ' (' + acc.phone.slice(-4) + ')</span>';
             chip.addEventListener("click", function () {
               var pos = selectedPhones.indexOf(acc.phone);
               if (pos !== -1) selectedPhones.splice(pos, 1); else selectedPhones.push(acc.phone);
@@ -1836,53 +1947,116 @@ function renderPanel2UI() {
         return (v && v !== "SELECTED") ? [v] : selectedPhones.slice();
       }
 
-      // SMART IN-APP MINI-APP RUNNER (PRE-CHECKED: DIRECT IF ALLOWED, PROXY IF BLOCKED, AUTO-SKIP IF HTTP 500!)
-      document.getElementById("btn-ma-close-now").addEventListener("click", function () { skipMiniAppHoldFlag = true; });
+      // AIRPLANE MODE / CLONED CHROME PAUSE PROMPT
+      function waitForUserIpPause(profileLabel, phone, webViewUrl, isManualOnly) {
+        return new Promise(function (resolve) {
+          activeMiniAppUrl = webViewUrl;
+          ipPauseResolver = resolve;
+          var modal = document.getElementById("ip-pause-modal");
+          document.getElementById("ip-pause-profile-badge").textContent = "📱 " + profileLabel + " (" + phone + ")";
+          document.getElementById("ip-pause-text").innerHTML = isManualOnly
+            ? "Copy this ID's Mini-App link below and open it in a separate <b>Cloned Chrome / Brave / Firefox</b> with Airplane Mode fresh IP, then tap Continue!"
+            : "Toggle <b>✈️ Airplane Mode ON/OFF</b> for 3s to assign a fresh SIM IP to <b>" + profileLabel + "</b>, then tap Continue to launch its isolated Chrome container!";
+          modal.classList.remove("hidden");
+        });
+      }
 
-      async function openRealMiniAppInBrowser(webViewUrl, healthInfo, phone, holdSeconds) {
-        if (healthInfo && healthInfo.ok === false) {
-          logTerm("⚠️ <b style='color:#fda4af;'>Skipped Broken Mini-App:</b> " + (healthInfo.error || ("HTTP " + healthInfo.status)) + " (Moving to next step!)");
-          return;
+      document.getElementById("btn-ip-continue").addEventListener("click", function () {
+        document.getElementById("ip-pause-modal").classList.add("hidden");
+        if (ipPauseResolver) { var fn = ipPauseResolver; ipPauseResolver = null; fn("CONTINUE"); }
+      });
+      document.getElementById("btn-ip-skip").addEventListener("click", function () {
+        document.getElementById("ip-pause-modal").classList.add("hidden");
+        if (ipPauseResolver) { var fn = ipPauseResolver; ipPauseResolver = null; fn("SKIP"); }
+      });
+      document.getElementById("btn-ip-copy-link").addEventListener("click", function () {
+        if (activeMiniAppUrl) { navigator.clipboard.writeText(activeMiniAppUrl); toast("📋 Mini-App Link Copied!", "#10b981"); }
+      });
+
+      // PER-ID FRESH ISOLATED CHROME CONTAINER RUNNER (A, B, C SEPARATE!)
+      document.getElementById("btn-ma-close-now").addEventListener("click", function () { skipMiniAppHoldFlag = true; });
+      document.getElementById("btn-ma-copy-url").addEventListener("click", function () {
+        if (activeMiniAppUrl) { navigator.clipboard.writeText(activeMiniAppUrl); toast("📋 Mini-App URL Copied!", "#10b981"); }
+      });
+
+      async function openRealMiniAppInBrowser(webViewUrl, accObj, accIndex, holdSeconds) {
+        var engineMode = document.getElementById("sel-miniapp-engine").value || "EPHEMERAL_DIRECT";
+        var wantIpPause = document.getElementById("chk-ip-pause").checked;
+        var pCode = (accObj && accObj.profileCode) ? accObj.profileCode : String.fromCharCode(65 + (accIndex % 16));
+        var pLabel = (accObj && accObj.profileLabel) ? accObj.profileLabel : ("Chrome " + pCode);
+        var phone = (accObj && accObj.phone) ? accObj.phone : "";
+        activeMiniAppUrl = webViewUrl;
+
+        // Manual Cloned-Chrome mode or Airplane Mode IP Pause
+        if (engineMode === "MANUAL_EXTERNAL" || wantIpPause) {
+          var choice = await waitForUserIpPause(pLabel, phone, webViewUrl, engineMode === "MANUAL_EXTERNAL");
+          if (choice === "SKIP" || engineMode === "MANUAL_EXTERNAL" || stopReferFlag) {
+            logTerm("📱 [" + pLabel + "] Manual / Skipped step completed.");
+            return;
+          }
         }
 
         skipMiniAppHoldFlag = false;
         miniAppErrorDetected = false;
         var modal = document.getElementById("real-miniapp-modal");
-        var frame = document.getElementById("real-miniapp-iframe");
+        var host = document.getElementById("miniapp-frame-host");
         var titleEl = document.getElementById("ma-modal-title");
         var timerEl = document.getElementById("ma-modal-timer");
+        var profLbl = document.getElementById("ma-profile-label");
+        var modeBadge = document.getElementById("ma-mode-badge");
         var urlBar = document.getElementById("ma-url-bar");
 
-        var useProxy = Boolean(healthInfo && healthInfo.blocksIframe);
+        // Destroy any previous iframe completely so old state is 100% wiped!
+        host.innerHTML = "";
+        var freshFrame = document.createElement("iframe");
+        freshFrame.className = "miniapp-iframe";
+        freshFrame.name = "chrome_profile_" + pCode + "_" + Date.now();
+        freshFrame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms");
+        freshFrame.setAttribute("referrerpolicy", "no-referrer");
+
         var finalSrc = webViewUrl;
-        if (useProxy) {
+        if (engineMode === "VIRTUAL_CHROME_PROXY") {
+          // Virtual Chrome A/B/C Proxy: Unique UA + Screen + Canvas/WebGL + Isolated Cookie/Storage per ID!
           var hashIdx = webViewUrl.indexOf("#");
           var basePart = hashIdx !== -1 ? webViewUrl.substring(0, hashIdx) : webViewUrl;
           var hashPart = hashIdx !== -1 ? webViewUrl.substring(hashIdx) : "";
-          finalSrc = "/api/panel2?miniapp_proxy=1&u=" + encodeURIComponent(basePart) + hashPart;
+          finalSrc = "/api/panel2?miniapp_proxy=1&pid=" + encodeURIComponent(phone) + "&pidx=" + accIndex + "&u=" + encodeURIComponent(basePart) + hashPart;
+          modeBadge.textContent = "🎭 VIRTUAL CHROME " + pCode;
+        } else {
+          // Fresh Ephemeral Direct Container: Chrome `credentialless` = New isolated Cookies & Storage + Real Indian SIM IP!
+          freshFrame.setAttribute("credentialless", "");
+          try { freshFrame.credentialless = true; } catch (e) {}
+          modeBadge.textContent = "🛡️ EPHEMERAL CHROME " + pCode;
         }
 
-        titleEl.textContent = (useProxy ? "🛡️ PROXIED MINI-APP (" : "🎮 REAL MINI-APP (") + phone + ")";
-        urlBar.textContent = (useProxy ? "🛡️ Proxy Mode: " : "🟢 Real Direct Mode: ") + webViewUrl.substring(0, 72);
-        frame.src = finalSrc;
+        titleEl.textContent = "🎮 CHROME PROFILE " + pCode + " (" + phone + ")";
+        profLbl.textContent = "📱 " + pLabel;
+        urlBar.textContent = finalSrc.indexOf("miniapp_proxy") !== -1
+          ? ("🎭 Virtual Profile " + pCode + " Proxy: " + webViewUrl.substring(0, 68))
+          : ("🟢 Ephemeral Direct SIM IP [" + pCode + "]: " + webViewUrl.substring(0, 65));
+
+        freshFrame.src = finalSrc;
+        host.appendChild(freshFrame);
         modal.classList.remove("hidden");
 
         var remaining = holdSeconds;
-        var errorGrace = 3;
+        var errorGrace = 4;
         while (remaining > 0) {
           if (stopReferFlag || skipMiniAppHoldFlag) break;
           if (miniAppErrorDetected) {
-            timerEl.textContent = "⚠️ Site Error • Skipping in " + errorGrace + "s...";
+            timerEl.textContent = "⚠️ Site Error • Auto-skipping in " + errorGrace + "s...";
             if (errorGrace <= 0) break;
             errorGrace--;
           } else {
-            timerEl.textContent = "Live In-App • Auto-closing in " + remaining + "s...";
+            timerEl.textContent = "Chrome " + pCode + " Active • Auto-closing in " + remaining + "s...";
             remaining--;
           }
           await sleep(1000);
         }
 
-        frame.src = "about:blank";
+        // Completely destroy container so Profile B starts 100% fresh!
+        freshFrame.src = "about:blank";
+        host.innerHTML = "";
         modal.classList.add("hidden");
       }
 
@@ -1909,21 +2083,24 @@ function renderPanel2UI() {
         var limitVal = parseInt(document.getElementById("inp-refer-limit").value, 10);
 
         if (!link) return toast("⚠️ Paste Refer Link!", "#f43f5e");
-        var pool = accounts.map(function (a) { return a.phone; });
-        if (!isNaN(limitVal) && limitVal > 0 && limitVal < pool.length) pool = pool.slice(0, limitVal);
-        if (!pool.length) return toast("⚠️ No connected IDs!", "#f43f5e");
+        var poolObjs = accounts.filter(function (a) { return selectedPhones.indexOf(a.phone) !== -1; });
+        if (!poolObjs.length) poolObjs = accounts.slice();
+        if (!isNaN(limitVal) && limitVal > 0 && limitVal < poolObjs.length) poolObjs = poolObjs.slice(0, limitVal);
+        if (!poolObjs.length) return toast("⚠️ No connected IDs!", "#f43f5e");
 
         stopReferFlag = false;
         var btn = this;
         btn.disabled = true;
-        logTerm("🧠 <b>AI REFER STARTED</b> on <b>" + pool.length + " ID(s)</b> -> <code>" + link + "</code>");
+        logTerm("🧠 <b>PER-ID CHROME AI REFER STARTED</b> on <b>" + poolObjs.length + " ID(s)</b> -> <code>" + link + "</code>");
 
-        for (var idx = 0; idx < pool.length; idx++) {
+        for (var idx = 0; idx < poolObjs.length; idx++) {
           if (stopReferFlag) break;
-          var phone = pool[idx];
-          logTerm("━━━━ <b>[" + (idx + 1) + "/" + pool.length + "] " + phone + "</b> ━━━━");
+          var accObj = poolObjs[idx];
+          var phone = accObj.phone;
+          var pTag = "[CHROME " + (accObj.profileCode || "A") + "]";
+          logTerm("━━━━ <b>" + pTag + " (" + (idx + 1) + "/" + poolObjs.length + ") " + phone + "</b> ━━━━");
 
-          var startRes = await apiCall("refer_ai_start", { phone: phone, referLink: link });
+          var startRes = await apiCall("refer_ai_start", { phone: phone, referLink: link, accIdx: idx });
           if (!startRes || !startRes.success) { logTerm("🔴 Error: " + (startRes ? startRes.error : "Failed")); continue; }
 
           var botUser = startRes.botUser, appShortName = startRes.appShortName || "", startParam = startRes.startParam || "";
@@ -1955,13 +2132,13 @@ function renderPanel2UI() {
             if (dec.nextAction === "JOIN_CHANNELS") {
               if (pendingPub.length || pendingAdd.length) {
                 var batch = pendingPub.concat(pendingAdd);
-                var pubR = await apiCall("refer_step_join_public_batch", { phone: phone, channels: batch });
+                var pubR = await apiCall("refer_step_join_public_batch", { phone: phone, channels: batch, accIdx: idx });
                 logTerm("📢 " + (pubR.summary || "Done"));
                 for (var bp = 0; bp < batch.length; bp++) joinedUrlsMap[batch[bp].url.toLowerCase()] = true;
               }
               for (var pr = 0; pr < pendingPriv.length; pr++) {
                 if (stopReferFlag) break;
-                var prR = await apiCall("refer_step_join_private_one", { phone: phone, channelUrl: pendingPriv[pr].url });
+                var prR = await apiCall("refer_step_join_private_one", { phone: phone, channelUrl: pendingPriv[pr].url, accIdx: idx });
                 logTerm("🔐 Priv (" + (pr + 1) + "/" + pendingPriv.length + "): " + (prR.summary || "Done"));
                 joinedUrlsMap[pendingPriv[pr].url.toLowerCase()] = true;
                 if (pr < pendingPriv.length - 1 && !stopReferFlag) await runCountdown(privDelay, "⏳ PRIVATE ANTI-FLOOD", "Waiting " + privDelay + "s...");
@@ -1975,7 +2152,7 @@ function renderPanel2UI() {
               var chosenBtn = btns[Math.max(0, (dec.buttonIndex || btns.length) - 1)] || btns[btns.length - 1];
               if (!chosenBtn) break;
               var clkR = await apiCall("refer_ai_click_inline", {
-                phone: phone, botUser: botUser, button: chosenBtn,
+                phone: phone, botUser: botUser, button: chosenBtn, accIdx: idx,
                 prevMaxMsgId: curState.latestMsgId, prevEditDate: curState.primaryEditDate, prevText: curState.latestText
               });
               lastCallbackAlert = clkR.callbackAlert || "";
@@ -1983,14 +2160,14 @@ function renderPanel2UI() {
               actionHistory.push("CLICKED:" + chosenBtn.text);
               if (clkR.state) curState = clkR.state;
               if (clkR.callbackUrl && !miniAppOpened && !stopReferFlag) {
-                await openRealMiniAppInBrowser(clkR.callbackUrl, clkR.callbackUrlHealth || null, phone, miniHold);
+                await openRealMiniAppInBrowser(clkR.callbackUrl, accObj, idx, miniHold);
                 miniAppOpened = true;
               }
               continue;
             }
 
             if (dec.nextAction === "SHARE_CONTACT") {
-              var conR = await apiCall("refer_ai_share_contact", { phone: phone, botUser: botUser, prevMaxMsgId: curState.latestMsgId });
+              var conR = await apiCall("refer_ai_share_contact", { phone: phone, botUser: botUser, prevMaxMsgId: curState.latestMsgId, accIdx: idx });
               contactShared = true;
               logTerm("📱 " + (conR.summary || "Shared"));
               if (conR.state) curState = conR.state;
@@ -1999,7 +2176,7 @@ function renderPanel2UI() {
 
             if (dec.nextAction === "CLICK_REPLY_BTN" || dec.nextAction === "SEND_TEXT") {
               if (!dec.replyText) break;
-              var txtR = await apiCall("refer_ai_send_text", { phone: phone, botUser: botUser, text: dec.replyText, prevMaxMsgId: curState.latestMsgId });
+              var txtR = await apiCall("refer_ai_send_text", { phone: phone, botUser: botUser, text: dec.replyText, prevMaxMsgId: curState.latestMsgId, accIdx: idx });
               logTerm("💬 " + (txtR.summary || "Sent"));
               if (txtR.state) curState = txtR.state;
               continue;
@@ -2008,12 +2185,13 @@ function renderPanel2UI() {
             if (dec.nextAction === "OPEN_MINIAPP") {
               var maBtns = curState.miniAppButtons || [];
               var maRes = await apiCall("refer_ai_get_miniapp_url", {
-                phone: phone, botUser: botUser, appShortName: appShortName, startParam: startParam, miniAppButton: maBtns[maBtns.length - 1] || null
+                phone: phone, botUser: botUser, appShortName: appShortName, startParam: startParam, miniAppButton: maBtns[maBtns.length - 1] || null, accIdx: idx
               });
               if (maRes && maRes.webViewUrl) {
-                await openRealMiniAppInBrowser(maRes.webViewUrl, maRes.health || null, phone, miniHold);
+                logTerm("🎮 Launching isolated <b>" + pTag + "</b> Mini-App container...");
+                await openRealMiniAppInBrowser(maRes.webViewUrl, accObj, idx, miniHold);
                 miniAppOpened = true;
-                var refS = await apiCall("refer_ai_refresh_chat", { phone: phone, botUser: botUser });
+                var refS = await apiCall("refer_ai_refresh_chat", { phone: phone, botUser: botUser, accIdx: idx });
                 if (refS && refS.state) curState = refS.state;
               } else {
                 logTerm("⚠️ Mini-App URL error: " + (maRes ? maRes.error : "None"));
@@ -2023,7 +2201,7 @@ function renderPanel2UI() {
             }
             break;
           }
-          logTerm("🎉 <b style='color:#10b981;'>DONE FOR " + phone + "</b>");
+          logTerm("🎉 <b style='color:#10b981;'>DONE FOR " + pTag + " " + phone + "</b>");
         }
         btn.disabled = false;
         toast("🎉 AI Refer Done!", "#10b981");
@@ -2197,7 +2375,16 @@ async function handler(req, res) {
       const accounts = await loadAllAccounts();
       return res.status(200).json({
         success: true,
-        accounts: accounts.map(function (a) { return { phone: a.phone, name: a.name || "User", username: a.username || "None" }; }),
+        accounts: accounts.map(function (a, idx) {
+          const prof = getVirtualProfileForPhone(a.phone, idx);
+          return {
+            phone: a.phone,
+            name: a.name || "User",
+            username: a.username || "None",
+            profileCode: prof.code,
+            profileLabel: prof.label
+          };
+        }),
         botConfig: (await fbGet("panel2/bot_config")) || {},
         aiConfig: (await fbGet("panel2/ai_config")) || {}
       });
@@ -2238,12 +2425,13 @@ async function handler(req, res) {
     const allAccounts = await loadAllAccounts();
     const defaultApi = (await fbGet("panel/api_config")) || {};
     function findAcc(phone) { return allAccounts.find(function (a) { return a.phone === phone; }); }
+    const accIdxHint = typeof body.accIdx === "number" ? body.accIdx : -1;
 
     if (action === "refer_ai_start") {
       const acc = findAcc(body.phone);
       const parsed = parseReferBotLink(body.referLink);
       if (!acc || !parsed.botUser) return res.status(200).json({ success: false, error: "Account or Link invalid" });
-      const client = await connectAccount(acc, defaultApi);
+      const client = await connectAccount(acc, defaultApi, accIdxHint);
       try {
         const botEntity = await client.getInputEntity(parsed.botUser);
         const beforeMsgs = await client.getMessages(botEntity, { limit: 1 });
@@ -2270,22 +2458,18 @@ async function handler(req, res) {
     if (action === "refer_ai_click_inline") {
       const acc = findAcc(body.phone);
       if (!acc) return res.status(200).json({ success: false, summary: "Account missing" });
-      const client = await connectAccount(acc, defaultApi);
+      const client = await connectAccount(acc, defaultApi, accIdxHint);
       try {
         const botEntity = await client.getInputEntity(body.botUser);
         const btn = body.button || {};
         let callbackAlert = "";
         let callbackUrl = "";
-        let callbackUrlHealth = null;
         let summary = "Clicked [" + (btn.text || "Button") + "]";
         if (btn.hasData && btn.dataHex) {
           try {
             const cb = await client.invoke(new Api.messages.GetBotCallbackAnswer({ peer: botEntity, msgId: Number(btn.msgId || body.msgId), data: Buffer.from(btn.dataHex, "hex") }));
             if (cb && cb.message) { callbackAlert = String(cb.message); summary += " ➔ " + callbackAlert; }
-            if (cb && cb.url) {
-              callbackUrl = String(cb.url);
-              callbackUrlHealth = await inspectMiniAppUrlHealth(callbackUrl);
-            }
+            if (cb && cb.url) callbackUrl = String(cb.url);
           } catch (e) {}
         }
         const polled = await waitForBotReply(
@@ -2302,7 +2486,6 @@ async function handler(req, res) {
           summary: summary,
           callbackAlert: callbackAlert,
           callbackUrl: callbackUrl,
-          callbackUrlHealth: callbackUrlHealth,
           state: extractDeepStateFromMessages(polled.messages, body.botUser)
         });
       } finally {
@@ -2313,7 +2496,7 @@ async function handler(req, res) {
     if (action === "refer_ai_share_contact") {
       const acc = findAcc(body.phone);
       if (!acc) return res.status(200).json({ success: false, summary: "Account missing" });
-      const client = await connectAccount(acc, defaultApi);
+      const client = await connectAccount(acc, defaultApi, accIdxHint);
       try {
         const me = await client.getMe();
         const botEntity = await client.getInputEntity(body.botUser);
@@ -2333,7 +2516,7 @@ async function handler(req, res) {
     if (action === "refer_ai_send_text") {
       const acc = findAcc(body.phone);
       if (!acc) return res.status(200).json({ success: false, summary: "Account missing" });
-      const client = await connectAccount(acc, defaultApi);
+      const client = await connectAccount(acc, defaultApi, accIdxHint);
       try {
         const botEntity = await client.getInputEntity(body.botUser);
         await client.sendMessage(botEntity, { message: String(body.text || "") });
@@ -2347,7 +2530,7 @@ async function handler(req, res) {
     if (action === "refer_ai_get_miniapp_url") {
       const acc = findAcc(body.phone);
       if (!acc) return res.status(200).json({ success: false, error: "Account missing" });
-      const client = await connectAccount(acc, defaultApi);
+      const client = await connectAccount(acc, defaultApi, accIdxHint);
       try {
         const botEntity = await client.getInputEntity(body.botUser);
         const webViewUrl = await fetchRealMiniAppWebViewUrl(client, botEntity, body.appShortName || "", body.startParam || "", body.miniAppButton || null);
@@ -2362,7 +2545,7 @@ async function handler(req, res) {
     if (action === "refer_ai_refresh_chat") {
       const acc = findAcc(body.phone);
       if (!acc) return res.status(200).json({ success: false });
-      const client = await connectAccount(acc, defaultApi);
+      const client = await connectAccount(acc, defaultApi, accIdxHint);
       try {
         const botEntity = await client.getInputEntity(body.botUser);
         const msgs = await client.getMessages(botEntity, { limit: 6 });
@@ -2376,7 +2559,7 @@ async function handler(req, res) {
       const acc = findAcc(body.phone);
       const channels = Array.isArray(body.channels) ? body.channels : [];
       if (!acc) return res.status(200).json({ success: false, summary: "Account missing" });
-      const client = await connectAccount(acc, defaultApi);
+      const client = await connectAccount(acc, defaultApi, accIdxHint);
       let joined = 0;
       let autoCleaned = 0;
       try {
@@ -2396,7 +2579,7 @@ async function handler(req, res) {
     if (action === "refer_step_join_private_one") {
       const acc = findAcc(body.phone);
       if (!acc) return res.status(200).json({ success: false, summary: "Account missing" });
-      const client = await connectAccount(acc, defaultApi);
+      const client = await connectAccount(acc, defaultApi, accIdxHint);
       try {
         const r = await joinSingleChannelWithAutoClean(client, body.channelUrl, true);
         return res.status(200).json({ success: true, summary: "🟢 " + r.status + (r.autoCleaned ? " (Cleaned " + r.autoCleaned + " old)" : "") });
@@ -2410,7 +2593,7 @@ async function handler(req, res) {
     if (action === "block_all_bots") {
       const acc = findAcc(body.phone);
       if (!acc) return res.status(200).json({ success: false, error: "Account not found" });
-      const client = await connectAccount(acc, defaultApi);
+      const client = await connectAccount(acc, defaultApi, accIdxHint);
       try {
         const r = await blockAllBotsOnAccount(client);
         const summary = "🚫 <b>" + escapeHtml(acc.name || acc.phone) + ":</b> Found <b>" + r.totalBotsFound + "</b> ➔ Blocked <b>" + r.blockedCount + "</b>";
@@ -2424,7 +2607,7 @@ async function handler(req, res) {
     if (action === "make_stylish_folders") {
       const acc = findAcc(body.phone);
       if (!acc) return res.status(200).json({ success: false, error: "Account not found" });
-      const client = await connectAccount(acc, defaultApi);
+      const client = await connectAccount(acc, defaultApi, accIdxHint);
       try {
         const r = await buildSuperStylishFoldersOnAccount(client);
         const summary = "📂 <b>" + escapeHtml(acc.name || acc.phone) + ":</b> Del <b>" + r.deletedCount + "</b> ➔ Created <b>" + r.createdCount + "/4</b> (" + escapeHtml(r.createdNames.join(", ")) + ")";
@@ -2438,7 +2621,7 @@ async function handler(req, res) {
     if (action === "clean_oldest_channels") {
       const acc = findAcc(body.phone);
       if (!acc) return res.status(200).json({ success: false, error: "Account not found" });
-      const client = await connectAccount(acc, defaultApi);
+      const client = await connectAccount(acc, defaultApi, accIdxHint);
       try {
         const r = await leaveOldestChannels(client, body.count || 50);
         const summary = "🧹 <b>" + escapeHtml(acc.name || acc.phone) + ":</b> Left <b>" + r.leftCount + "</b> oldest channels";
