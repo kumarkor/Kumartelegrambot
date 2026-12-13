@@ -34,27 +34,37 @@ async function fbSet(path, data) {
 function parseReqBody(req) {
   if (!req.body) return {};
   if (typeof req.body === "string") {
-    try { return JSON.parse(req.body); } catch (e) { return {}; }
+    try {
+      return JSON.parse(req.body);
+    } catch (e) {
+      return {};
+    }
   }
   return req.body;
 }
 
 function sleepMs(ms) {
-  return new Promise(function (resolve) { setTimeout(resolve, ms); });
+  return new Promise(function (resolve) {
+    setTimeout(resolve, ms);
+  });
 }
 
 function withTimeout(promise, ms, msg) {
   return Promise.race([
     promise,
     new Promise(function (_, reject) {
-      setTimeout(function () { reject(new Error(msg || "Operation timed out")); }, ms);
+      setTimeout(function () {
+        reject(new Error(msg || "Operation timed out"));
+      }, ms);
     })
   ]);
 }
 
 async function safeDisconnect(client) {
   try {
-    if (client) await Promise.race([client.disconnect(), sleepMs(1000)]);
+    if (client) {
+      await Promise.race([client.disconnect(), sleepMs(1000)]);
+    }
   } catch (e) {}
 }
 
@@ -66,17 +76,69 @@ function escapeHtml(str) {
 }
 
 // ============================================================================
-// 2. BUILT-IN MINI-APP PROXY (ZERO SAD-FACE BLOCK + ZERO POPUP + HTTP 500 SHIELD)
+// 2. SMART MINI-APP PRE-CHECK & SAFE PROXY (ZERO POPUP + ZERO SAD-FACE)
 // ============================================================================
+async function inspectMiniAppUrlHealth(rawUrl) {
+  const hashIdx = rawUrl.indexOf("#");
+  const basePart = hashIdx !== -1 ? rawUrl.substring(0, hashIdx) : rawUrl;
+  let hostName = "";
+  try {
+    hostName = new URL(basePart).hostname;
+  } catch (e) {
+    return { ok: false, status: 400, host: "invalid", blocksIframe: false, error: "Invalid URL" };
+  }
+
+  try {
+    const r = await withTimeout(
+      fetch(basePart, {
+        method: "GET",
+        redirect: "follow",
+        headers: {
+          "User-Agent": "Mozilla/5.0 (Linux; Android 14; SM-S928B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36",
+          "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+          "X-Requested-With": "org.telegram.messenger"
+        }
+      }),
+      7000,
+      "Target site timed out"
+    );
+
+    const xfo = String(r.headers.get("x-frame-options") || "").toLowerCase();
+    const csp = String(r.headers.get("content-security-policy") || "").toLowerCase();
+    const blocksIframe =
+      xfo.indexOf("deny") !== -1 ||
+      xfo.indexOf("sameorigin") !== -1 ||
+      (csp.indexOf("frame-ancestors") !== -1 && csp.indexOf("frame-ancestors *") === -1);
+
+    return {
+      ok: r.status < 400,
+      status: r.status,
+      host: hostName,
+      blocksIframe: blocksIframe,
+      error: r.status >= 400 ? ("Target server (" + hostName + ") returned HTTP " + r.status) : ""
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      status: 502,
+      host: hostName,
+      blocksIframe: false,
+      error: err.message || "Unreachable"
+    };
+  }
+}
+
 async function handleMiniAppProxy(req, res) {
   const rawTarget = String((req.query && req.query.u) || "").trim();
   if (!rawTarget || !/^https?:\/\//i.test(rawTarget)) {
     res.setHeader("Content-Type", "text/html; charset=utf-8");
-    return res.status(200).send("<html><body style='background:#070b18;color:#fda4af;font-family:monospace;padding:20px;'>Invalid Mini-App URL</body></html>");
+    return res.status(200).send("<html><body style='background:#070b18;color:#fda4af;font-family:monospace;padding:20px;'>Invalid URL</body></html>");
   }
 
   let parsedUrl = null;
-  try { parsedUrl = new URL(rawTarget); } catch (e) {
+  try {
+    parsedUrl = new URL(rawTarget);
+  } catch (e) {
     res.setHeader("Content-Type", "text/html; charset=utf-8");
     return res.status(200).send("<html><body style='background:#070b18;color:#fda4af;font-family:monospace;padding:20px;'>Malformed URL</body></html>");
   }
@@ -95,7 +157,7 @@ async function handleMiniAppProxy(req, res) {
           "X-Requested-With": "org.telegram.messenger"
         }
       }),
-      9500,
+      9000,
       "Target site timed out"
     );
 
@@ -106,15 +168,13 @@ async function handleMiniAppProxy(req, res) {
         "<!DOCTYPE html><html><body style='margin:0;background:#070b18;color:#fff;font-family:monospace;display:flex;align-items:center;justify-content:center;height:100vh;text-align:center;padding:20px;'>" +
         "<div><div style='font-size:34px;margin-bottom:10px;'>⚠️</div>" +
         "<div style='color:#fda4af;font-size:15px;font-weight:bold;'>TARGET SITE HTTP " + status + "</div>" +
-        "<div style='color:#94a3b8;font-size:12px;margin-top:6px;'>" + escapeHtml(hostName) + " is returning server error.<br>Auto-skipping to next step...</div></div>" +
+        "<div style='color:#94a3b8;font-size:12px;margin-top:6px;'>" + escapeHtml(hostName) + " returned server error.<br>Skipping automatically...</div></div>" +
         "<script>try{window.parent.postMessage({type:'MINIAPP_HTTP_ERROR',status:" + status + ",host:" + JSON.stringify(hostName) + "},'*');}catch(e){}</script>" +
         "</body></html>"
       );
     }
 
     let html = await upstream.text();
-
-    // Inject <base> for assets + block internal popups/top-redirects + notify parent
     const guardScript =
       "<base href='" + originBase.replace(/'/g, "") + "'>" +
       "<script>" +
@@ -148,7 +208,7 @@ async function handleMiniAppProxy(req, res) {
 }
 
 // ============================================================================
-// 3. TELEGRAM CLIENT FACTORY, SMART POLLING & DEEP EXTRACTOR
+// 3. TELEGRAM CLIENT FACTORY, SMART POLLING & DEEP ENTITY EXTRACTOR
 // ============================================================================
 async function loadAllAccounts() {
   let accounts = (await fbGet("panel/accounts")) || [];
@@ -181,7 +241,9 @@ async function resolveDmTarget(client, rawTarget) {
   }
   if (/^\d{5,15}$/.test(clean)) {
     const numId = Number(clean);
-    try { return await client.getInputEntity(numId); } catch (e1) {
+    try {
+      return await client.getInputEntity(numId);
+    } catch (e1) {
       const dialogs = await client.getDialogs({ limit: 120 });
       for (let i = 0; i < dialogs.length; i++) {
         const d = dialogs[i];
@@ -241,7 +303,6 @@ function isPublicChannelUrl(url, currentBotUser) {
   return true;
 }
 
-// STRICT MINI-APP CHECK: Avoids mistaking random sponsor/ad links for verification Mini-Apps!
 function isMiniAppButton(btn) {
   if (!btn) return false;
   const cls = String(btn.className || "");
@@ -261,7 +322,11 @@ async function waitForBotReply(client, botEntity, prevMaxMsgId, watchedMsgId, pr
   let latestMsgs = [];
   while (Date.now() < deadline) {
     await sleepMs(700);
-    try { latestMsgs = await client.getMessages(botEntity, { limit: 6 }); } catch (e) { continue; }
+    try {
+      latestMsgs = await client.getMessages(botEntity, { limit: 6 });
+    } catch (e) {
+      continue;
+    }
     if (!latestMsgs || !latestMsgs.length) continue;
 
     const newIncoming = latestMsgs.filter(function (m) {
@@ -269,12 +334,16 @@ async function waitForBotReply(client, botEntity, prevMaxMsgId, watchedMsgId, pr
     });
     if (newIncoming.length > 0) {
       await sleepMs(500);
-      try { latestMsgs = await client.getMessages(botEntity, { limit: 6 }); } catch (e) {}
+      try {
+        latestMsgs = await client.getMessages(botEntity, { limit: 6 });
+      } catch (e) {}
       return { gotReply: true, replyType: "NEW_MESSAGE", messages: latestMsgs };
     }
 
     if (watchedMsgId) {
-      const watched = latestMsgs.find(function (m) { return m && Number(m.id) === Number(watchedMsgId); });
+      const watched = latestMsgs.find(function (m) {
+        return m && Number(m.id) === Number(watchedMsgId);
+      });
       if (watched) {
         const curEdit = Number(watched.editDate || 0);
         const curText = String(watched.message || "");
@@ -288,7 +357,9 @@ async function waitForBotReply(client, botEntity, prevMaxMsgId, watchedMsgId, pr
 }
 
 function extractDeepStateFromMessages(msgs, currentBotUser) {
-  const incomingMsgs = (msgs || []).filter(function (m) { return m && !m.out; });
+  const incomingMsgs = (msgs || []).filter(function (m) {
+    return m && !m.out;
+  });
   const topMsg = incomingMsgs[0] || (msgs && msgs[0]) || null;
 
   const inlineButtons = [];
@@ -509,7 +580,7 @@ async function askGeminiNextStep(aiConfig, statePacket) {
     "1. Unjoined channels > 0 -> JOIN_CHANNELS.\n" +
     "2. Channels joined & Claim/Joined/Verify callback button exists -> CLICK_INLINE (1-based buttonIndex).\n" +
     "3. Contact share requested & not shared -> SHARE_CONTACT.\n" +
-    "4. Only choose OPEN_MINIAPP if bot specifically asks for Mini-App/WebApp verification and not already opened.\n" +
+    "4. Choose OPEN_MINIAPP only if bot specifically requires Mini-App/WebApp verification and not already opened.\n" +
     "5. Simple math/text captcha -> SEND_TEXT with exact answer in replyText.\n" +
     "6. Reply keyboard button needed -> CLICK_REPLY_BTN with replyText.\n" +
     "7. Main menu / verified / complete -> DONE.\n\n" +
@@ -531,7 +602,14 @@ async function askGeminiNextStep(aiConfig, statePacket) {
     );
     if (!r.ok) return ruleFallback("Gemini HTTP " + r.status);
     const data = await r.json();
-    const rawOut = data && data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts && data.candidates[0].content.parts[0] && data.candidates[0].content.parts[0].text;
+    const rawOut =
+      data &&
+      data.candidates &&
+      data.candidates[0] &&
+      data.candidates[0].content &&
+      data.candidates[0].content.parts &&
+      data.candidates[0].content.parts[0] &&
+      data.candidates[0].content.parts[0].text;
     if (!rawOut) return ruleFallback("Empty Gemini");
     const cleaned = rawOut.replace(/```json/gi, "").replace(/```/g, "").trim();
     const m = cleaned.match(/\{[\s\S]*\}/);
@@ -561,7 +639,9 @@ async function leaveOldestChannels(client, countToLeave) {
     if (!d || !d.entity || !(d.isChannel || d.isGroup) || d.entity.creator === true) continue;
     candidates.push({ dialog: d, date: Number(d.date || (d.message && d.message.date) || 0) });
   }
-  candidates.sort(function (a, b) { return a.date - b.date; });
+  candidates.sort(function (a, b) {
+    return a.date - b.date;
+  });
   const toLeave = candidates.slice(0, limitTarget);
   let leftCount = 0;
   for (let j = 0; j < toLeave.length; j++) {
@@ -616,7 +696,9 @@ async function joinSingleChannelWithAutoClean(client, rawUrl, isPrivate) {
       }
     }
   }
-  try { return await attemptJoin(); } catch (err) {
+  try {
+    return await attemptJoin();
+  } catch (err) {
     if (String(err.message || "").indexOf("CHANNELS_TOO_MUCH") !== -1) {
       const cleanRes = await leaveOldestChannels(client, 50);
       const retryRes = await attemptJoin();
@@ -642,7 +724,9 @@ async function blockAllBotsOnAccount(client) {
     const bName = bd.entity.username ? "@" + bd.entity.username : (bd.title || "Bot");
     try {
       await client.invoke(new Api.contacts.Block({ id: peer }));
-      try { await client.invoke(new Api.messages.DeleteHistory({ peer: peer, maxId: 0, revoke: true })); } catch (e2) {}
+      try {
+        await client.invoke(new Api.messages.DeleteHistory({ peer: peer, maxId: 0, revoke: true }));
+      } catch (e2) {}
       blockedCount++;
       await sleepMs(120);
     } catch (e) {
@@ -668,9 +752,13 @@ async function buildSuperStylishFoldersOnAccount(client) {
         await client.invoke(new Api.messages.UpdateDialogFilter({ id: Number(f.id) }));
         deletedCount++;
         await sleepMs(140);
-      } catch (e) { errors.push("Del#" + f.id); }
+      } catch (e) {
+        errors.push("Del#" + f.id);
+      }
     }
-  } catch (e) { errors.push("GetFilters: " + e.message); }
+  } catch (e) {
+    errors.push("GetFilters: " + e.message);
+  }
 
   const stylishFolders = [
     { id: 2, title: "★ ᴘᴇʀꜱᴏɴ", emoticon: "👤", contacts: true, nonContacts: true, groups: false, broadcasts: false, bots: false },
@@ -683,10 +771,19 @@ async function buildSuperStylishFoldersOnAccount(client) {
     const cfg = stylishFolders[k];
     let saved = false;
     const baseProps = {
-      id: cfg.id, emoticon: cfg.emoticon, contacts: cfg.contacts, nonContacts: cfg.nonContacts,
-      groups: cfg.groups, broadcasts: cfg.broadcasts, bots: cfg.bots,
-      excludeMuted: false, excludeRead: false, excludeArchived: false,
-      pinnedPeers: [], includePeers: [], excludePeers: []
+      id: cfg.id,
+      emoticon: cfg.emoticon,
+      contacts: cfg.contacts,
+      nonContacts: cfg.nonContacts,
+      groups: cfg.groups,
+      broadcasts: cfg.broadcasts,
+      bots: cfg.bots,
+      excludeMuted: false,
+      excludeRead: false,
+      excludeArchived: false,
+      pinnedPeers: [],
+      includePeers: [],
+      excludePeers: []
     };
     try {
       await client.invoke(new Api.messages.UpdateDialogFilter({ id: cfg.id, filter: new Api.DialogFilter(Object.assign({ title: cfg.title }, baseProps)) }));
@@ -696,10 +793,17 @@ async function buildSuperStylishFoldersOnAccount(client) {
         try {
           await client.invoke(new Api.messages.UpdateDialogFilter({ id: cfg.id, filter: new Api.DialogFilter(Object.assign({ title: new Api.TextWithEntities({ text: cfg.title, entities: [] }) }, baseProps)) }));
           saved = true;
-        } catch (e2) { errors.push(cfg.title + ": " + e2.message); }
-      } else { errors.push(cfg.title + ": " + e1.message); }
+        } catch (e2) {
+          errors.push(cfg.title + ": " + e2.message);
+        }
+      } else {
+        errors.push(cfg.title + ": " + e1.message);
+      }
     }
-    if (saved) { createdCount++; createdNames.push(cfg.emoticon + " " + cfg.title); }
+    if (saved) {
+      createdCount++;
+      createdNames.push(cfg.emoticon + " " + cfg.title);
+    }
     await sleepMs(160);
   }
   return { deletedCount: deletedCount, createdCount: createdCount, createdNames: createdNames, errors: errors };
@@ -708,7 +812,6 @@ async function buildSuperStylishFoldersOnAccount(client) {
 async function fetchRealMiniAppWebViewUrl(client, botEntity, appShortName, startParam, maBtn) {
   let webViewUrl = "";
 
-  // If plain external URL button (NOT Telegram WebView), return exact URL directly
   if (maBtn && maBtn.url && !maBtn.isWebView && /^https?:\/\//i.test(maBtn.url) && maBtn.url.indexOf("t.me/") === -1) {
     return maBtn.url;
   }
@@ -729,8 +832,12 @@ async function fetchRealMiniAppWebViewUrl(client, botEntity, appShortName, start
   if (!webViewUrl && maBtn && maBtn.isWebView) {
     try {
       const r2 = await client.invoke(new Api.messages.RequestWebView({
-        peer: botEntity, bot: botEntity, platform: "android",
-        fromBotMenu: false, url: maBtn.url || undefined, startParam: startParam || undefined
+        peer: botEntity,
+        bot: botEntity,
+        platform: "android",
+        fromBotMenu: false,
+        url: maBtn.url || undefined,
+        startParam: startParam || undefined
       }));
       if (r2 && r2.url) webViewUrl = r2.url;
     } catch (e) {}
@@ -804,7 +911,10 @@ async function executePrecisionFirstDm(allAccounts, defaultApi, job) {
       await item.client.sendMessage(item.peer, { message: messageText });
       const drift = fireEpochMs > 0 ? (Date.now() - fireEpochMs) : 0;
       sentCount++;
-      deliveryLogs.push("🟢 <b>" + escapeHtml(item.acc.name || item.acc.phone) + "</b> ➔ <code>" + escapeHtml(target) + "</code>" + (fireEpochMs > 0 ? " (<b>" + (drift >= 0 ? "+" : "") + drift + "ms</b>)" : " (Instant)"));
+      deliveryLogs.push(
+        "🟢 <b>" + escapeHtml(item.acc.name || item.acc.phone) + "</b> ➔ <code>" + escapeHtml(target) + "</code>" +
+        (fireEpochMs > 0 ? " (<b>" + (drift >= 0 ? "+" : "") + drift + "ms</b>)" : " (Instant)")
+      );
     } catch (e) {
       deliveryLogs.push("🔴 <b>" + escapeHtml(item.acc.name || item.acc.phone) + ":</b> " + escapeHtml(e.message));
     } finally {
@@ -826,7 +936,9 @@ async function tgBotCall(token, method, payload) {
       body: JSON.stringify(payload || {})
     });
     return await r.json();
-  } catch (e) { return { ok: false, description: e.message }; }
+  } catch (e) {
+    return { ok: false, description: e.message };
+  }
 }
 
 async function notifyAdminBot(htmlText, customChatId) {
@@ -856,7 +968,10 @@ function buildAccountPickerKeyboard(accounts, includeAllButton) {
   for (let i = 0; i < accounts.length; i++) {
     const a = accounts[i];
     row.push({ text: "📱 #" + (i + 1) + " " + String(a.name || "ID").substring(0, 12) + " (" + String(a.phone || "").slice(-4) + ")" });
-    if (row.length === 2) { rows.push(row); row = []; }
+    if (row.length === 2) {
+      rows.push(row);
+      row = [];
+    }
   }
   if (row.length > 0) rows.push(row);
   rows.push([{ text: "❌ CANCEL" }]);
@@ -865,7 +980,9 @@ function buildAccountPickerKeyboard(accounts, includeAllButton) {
 
 function matchPickedAccount(text, accounts) {
   const t = String(text || "").trim();
-  if (t.indexOf("ALL CONNECTED") !== -1 || t.toUpperCase() === "ALL") return { isAll: true, phones: ["ALL"], label: "ALL (" + accounts.length + " IDs)" };
+  if (t.indexOf("ALL CONNECTED") !== -1 || t.toUpperCase() === "ALL") {
+    return { isAll: true, phones: ["ALL"], label: "ALL (" + accounts.length + " IDs)" };
+  }
   const m = t.match(/#(\d+)/);
   if (m && accounts[parseInt(m[1], 10) - 1]) {
     const a = accounts[parseInt(m[1], 10) - 1];
@@ -925,13 +1042,17 @@ async function handleTelegramBotWebhook(req, res) {
 
   async function replyBot(htmlText, kb) {
     await tgBotCall(botCfg.token, "sendMessage", {
-      chat_id: chatId, text: htmlText, parse_mode: "HTML", disable_web_page_preview: true,
+      chat_id: chatId,
+      text: htmlText,
+      parse_mode: "HTML",
+      disable_web_page_preview: true,
       reply_markup: kb || (uState.unlocked ? BOT_MAIN_KB : { remove_keyboard: true })
     });
   }
 
   if (text === "🔒 LOCK BOT") {
-    uState.unlocked = false; uState.step = "";
+    uState.unlocked = false;
+    uState.step = "";
     await fbSet(statePath, uState);
     await replyBot("🔒 <b>Bot Locked!</b> Send Master PIN (<code>252010</code>) to unlock.", { remove_keyboard: true });
     return res.status(200).json({ ok: true });
@@ -939,7 +1060,8 @@ async function handleTelegramBotWebhook(req, res) {
 
   if (!uState.unlocked) {
     if (text === MASTER_PIN) {
-      uState.unlocked = true; uState.step = "";
+      uState.unlocked = true;
+      uState.step = "";
       await fbSet(statePath, uState);
       botCfg.adminChatId = chatId;
       await fbSet("panel2/bot_config", botCfg);
@@ -966,9 +1088,14 @@ async function handleTelegramBotWebhook(req, res) {
   }
 
   if (text === "📱 CONNECTED IDs") {
-    if (!allAccounts.length) { await replyBot("📭 No connected IDs.", BOT_MAIN_KB); return res.status(200).json({ ok: true }); }
+    if (!allAccounts.length) {
+      await replyBot("📭 No connected IDs.", BOT_MAIN_KB);
+      return res.status(200).json({ ok: true });
+    }
     let out = "📱 <b>CONNECTED ACCOUNTS (" + allAccounts.length + ")</b>\n\n";
-    for (let i = 0; i < allAccounts.length; i++) out += "<b>[" + (i + 1) + "]</b> " + escapeHtml(allAccounts[i].name || "ID") + " — <code>" + escapeHtml(allAccounts[i].phone) + "</code>\n";
+    for (let i = 0; i < allAccounts.length; i++) {
+      out += "<b>[" + (i + 1) + "]</b> " + escapeHtml(allAccounts[i].name || "ID") + " — <code>" + escapeHtml(allAccounts[i].phone) + "</code>\n";
+    }
     await replyBot(out, BOT_MAIN_KB);
     return res.status(200).json({ ok: true });
   }
@@ -976,15 +1103,23 @@ async function handleTelegramBotWebhook(req, res) {
   if (text === "📋 SCHEDULED DM QUEUE") {
     const raw = (await fbGet("panel2/scheduled_dms")) || {};
     const list = Object.values(raw).filter(Boolean);
-    if (!list.length) { await replyBot("📭 <b>No Scheduled First-DMs!</b>", BOT_MAIN_KB); return res.status(200).json({ ok: true }); }
+    if (!list.length) {
+      await replyBot("📭 <b>No Scheduled First-DMs!</b>", BOT_MAIN_KB);
+      return res.status(200).json({ ok: true });
+    }
     let qTxt = "📋 <b>ARMED SNIPER QUEUE (" + list.length + ")</b>\n\n";
-    for (let i = 0; i < list.length; i++) qTxt += "<b>[" + (i + 1) + "] ⏰ " + escapeHtml(list[i].istTimeStr) + "</b> ➔ <code>" + escapeHtml(list[i].target) + "</code> (" + escapeHtml(list[i].status) + ")\n";
+    for (let i = 0; i < list.length; i++) {
+      qTxt += "<b>[" + (i + 1) + "] ⏰ " + escapeHtml(list[i].istTimeStr) + "</b> ➔ <code>" + escapeHtml(list[i].target) + "</code> (" + escapeHtml(list[i].status) + ")\n";
+    }
     await replyBot(qTxt, BOT_MAIN_KB);
     return res.status(200).json({ ok: true });
   }
 
   if (text === "⏰ FIRST DM SNIPER") {
-    if (!allAccounts.length) { await replyBot("❌ No connected IDs!", BOT_MAIN_KB); return res.status(200).json({ ok: true }); }
+    if (!allAccounts.length) {
+      await replyBot("❌ No connected IDs!", BOT_MAIN_KB);
+      return res.status(200).json({ ok: true });
+    }
     uState.step = "dm_pick_id";
     await fbSet(statePath, uState);
     await replyBot("⏰ <b>FIRST DM SNIPER (STEP 1 OF 4)</b>\n👇 Tap the Telegram ID button below:", buildAccountPickerKeyboard(allAccounts, true));
@@ -999,7 +1134,10 @@ async function handleTelegramBotWebhook(req, res) {
   }
 
   if (text === "🚫 BLOCK ALL BOTS") {
-    if (!allAccounts.length) { await replyBot("❌ No IDs!", BOT_MAIN_KB); return res.status(200).json({ ok: true }); }
+    if (!allAccounts.length) {
+      await replyBot("❌ No IDs!", BOT_MAIN_KB);
+      return res.status(200).json({ ok: true });
+    }
     uState.step = "blockbots_pick_id";
     await fbSet(statePath, uState);
     await replyBot("🚫 <b>BLOCK ALL BOTS</b>\n👇 Select the ID:", buildAccountPickerKeyboard(allAccounts, true));
@@ -1007,7 +1145,10 @@ async function handleTelegramBotWebhook(req, res) {
   }
 
   if (text === "📂 SUPER STYLISH FOLDERS") {
-    if (!allAccounts.length) { await replyBot("❌ No IDs!", BOT_MAIN_KB); return res.status(200).json({ ok: true }); }
+    if (!allAccounts.length) {
+      await replyBot("❌ No IDs!", BOT_MAIN_KB);
+      return res.status(200).json({ ok: true });
+    }
     uState.step = "folders_pick_id";
     await fbSet(statePath, uState);
     await replyBot("📂 <b>SUPER STYLISH FOLDERS</b>\n👇 Select 1 ID or ALL IDs:", buildAccountPickerKeyboard(allAccounts, true));
@@ -1015,7 +1156,10 @@ async function handleTelegramBotWebhook(req, res) {
   }
 
   if (text === "🧹 LEAVE OLDEST 50 CHANNELS") {
-    if (!allAccounts.length) { await replyBot("❌ No IDs!", BOT_MAIN_KB); return res.status(200).json({ ok: true }); }
+    if (!allAccounts.length) {
+      await replyBot("❌ No IDs!", BOT_MAIN_KB);
+      return res.status(200).json({ ok: true });
+    }
     uState.step = "clean50_pick_id";
     await fbSet(statePath, uState);
     await replyBot("🧹 <b>LEAVE OLDEST 50 CHANNELS</b>\n👇 Select the ID:", buildAccountPickerKeyboard(allAccounts, true));
@@ -1025,22 +1169,29 @@ async function handleTelegramBotWebhook(req, res) {
   // Bot Multi-Step Handlers
   if (uState.step === "dm_pick_id") {
     const picked = matchPickedAccount(text, allAccounts);
-    if (!picked) { await replyBot("⚠️ Tap an ID button!", buildAccountPickerKeyboard(allAccounts, true)); return res.status(200).json({ ok: true }); }
-    uState.dmPhones = picked.phones; uState.dmPickedLabel = picked.label; uState.step = "dm_enter_target";
+    if (!picked) {
+      await replyBot("⚠️ Tap an ID button!", buildAccountPickerKeyboard(allAccounts, true));
+      return res.status(200).json({ ok: true });
+    }
+    uState.dmPhones = picked.phones;
+    uState.dmPickedLabel = picked.label;
+    uState.step = "dm_enter_target";
     await fbSet(statePath, uState);
     await replyBot("✅ <b>ID:</b> " + escapeHtml(picked.label) + "\n🎯 <b>STEP 2 OF 4:</b> Send Target <code>@username</code> or numeric <code>User ID</code>:", BOT_CANCEL_KB);
     return res.status(200).json({ ok: true });
   }
 
   if (uState.step === "dm_enter_target") {
-    uState.dmTarget = text; uState.step = "dm_enter_msg";
+    uState.dmTarget = text;
+    uState.step = "dm_enter_msg";
     await fbSet(statePath, uState);
     await replyBot("🎯 <b>Target:</b> <code>" + escapeHtml(text) + "</code>\n💬 <b>STEP 3 OF 4:</b> Send the exact DM Message:", BOT_CANCEL_KB);
     return res.status(200).json({ ok: true });
   }
 
   if (uState.step === "dm_enter_msg") {
-    uState.dmMsg = text; uState.step = "dm_enter_time";
+    uState.dmMsg = text;
+    uState.step = "dm_enter_time";
     await fbSet(statePath, uState);
     const istNow = new Date(Date.now() + 5.5 * 3600000);
     const curStr = String(istNow.getUTCHours()).padStart(2, "0") + ":" + String(istNow.getUTCMinutes()).padStart(2, "0") + ":" + String(istNow.getUTCSeconds()).padStart(2, "0");
@@ -1068,17 +1219,28 @@ async function handleTelegramBotWebhook(req, res) {
     }
 
     const tm = text.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
-    if (!tm) { await replyBot("❌ Use <code>HH:MM:SS</code>.", BOT_MAIN_KB); return res.status(200).json({ ok: true }); }
-    const hh = parseInt(tm[1], 10), mm = parseInt(tm[2], 10), ss = parseInt(tm[3] || "0", 10);
-    const nowUtc = Date.now(), istOffsetMs = 5.5 * 3600000;
+    if (!tm) {
+      await replyBot("❌ Use <code>HH:MM:SS</code>.", BOT_MAIN_KB);
+      return res.status(200).json({ ok: true });
+    }
+    const hh = parseInt(tm[1], 10);
+    const mm = parseInt(tm[2], 10);
+    const ss = parseInt(tm[3] || "0", 10);
+    const nowUtc = Date.now();
+    const istOffsetMs = 5.5 * 3600000;
     const nowIst = new Date(nowUtc + istOffsetMs);
     let fireEpochMs = Date.UTC(nowIst.getUTCFullYear(), nowIst.getUTCMonth(), nowIst.getUTCDate(), hh, mm, ss, 0) - istOffsetMs;
     if (fireEpochMs <= nowUtc - 1000) fireEpochMs += 86400000;
 
     const job = {
-      id: "DM_" + Date.now(), phones: dmPhones, target: dmTarget, message: dmMsg, fireEpochMs: fireEpochMs,
+      id: "DM_" + Date.now(),
+      phones: dmPhones,
+      target: dmTarget,
+      message: dmMsg,
+      fireEpochMs: fireEpochMs,
       istTimeStr: String(hh).padStart(2, "0") + ":" + String(mm).padStart(2, "0") + ":" + String(ss).padStart(2, "0"),
-      adminChatId: chatId, status: "ARMED"
+      adminChatId: chatId,
+      status: "ARMED"
     };
 
     if ((fireEpochMs - nowUtc) <= 50000) {
@@ -1097,7 +1259,10 @@ async function handleTelegramBotWebhook(req, res) {
     uState.step = "";
     await fbSet(statePath, uState);
     const parsed = parseReferBotLink(text);
-    if (!parsed.botUser) { await replyBot("❌ Invalid Refer Link!", BOT_MAIN_KB); return res.status(200).json({ ok: true }); }
+    if (!parsed.botUser) {
+      await replyBot("❌ Invalid Refer Link!", BOT_MAIN_KB);
+      return res.status(200).json({ ok: true });
+    }
     const aiCfg = (await fbGet("panel2/ai_config")) || {};
     await replyBot("🧠 <b>Running AI Refer on " + allAccounts.length + " ID(s)...</b>", BOT_MAIN_KB);
     const logs = [];
@@ -1115,16 +1280,31 @@ async function handleTelegramBotWebhook(req, res) {
           }
           const poll1 = await waitForBotReply(client, botEntity, prevId, null, null, null, 9000);
           const state = extractDeepStateFromMessages(poll1.messages, parsed.botUser);
-          let pubJ = 0, privJ = 0;
-          for (let p = 0; p < state.publicChannels.length; p++) { try { await joinSingleChannelWithAutoClean(client, state.publicChannels[p].url, false); pubJ++; } catch (e) {} }
-          for (let a = 0; a < state.addlistLinks.length; a++) { try { await joinSingleChannelWithAutoClean(client, state.addlistLinks[a].url, false); pubJ++; } catch (e) {} }
+          let pubJ = 0;
+          let privJ = 0;
+          for (let p = 0; p < state.publicChannels.length; p++) {
+            try { await joinSingleChannelWithAutoClean(client, state.publicChannels[p].url, false); pubJ++; } catch (e) {}
+          }
+          for (let a = 0; a < state.addlistLinks.length; a++) {
+            try { await joinSingleChannelWithAutoClean(client, state.addlistLinks[a].url, false); pubJ++; } catch (e) {}
+          }
           for (let pr = 0; pr < state.privateChannels.length; pr++) {
-            try { await joinSingleChannelWithAutoClean(client, state.privateChannels[pr].url, true); privJ++; if (pr < state.privateChannels.length - 1) await sleepMs(10000); } catch (e) {}
+            try {
+              await joinSingleChannelWithAutoClean(client, state.privateChannels[pr].url, true);
+              privJ++;
+              if (pr < state.privateChannels.length - 1) await sleepMs(10000);
+            } catch (e) {}
           }
           const aiDec = await askGeminiNextStep(aiCfg, {
-            latestText: state.latestText, combinedText: state.combinedText, inlineButtons: state.inlineButtons,
-            replyButtons: state.replyButtons, hasContactShareButton: state.hasContactShareButton,
-            miniAppButtons: state.miniAppButtons, unjoinedPublicCount: 0, unjoinedPrivateCount: 0, unjoinedAddlistCount: 0
+            latestText: state.latestText,
+            combinedText: state.combinedText,
+            inlineButtons: state.inlineButtons,
+            replyButtons: state.replyButtons,
+            hasContactShareButton: state.hasContactShareButton,
+            miniAppButtons: state.miniAppButtons,
+            unjoinedPublicCount: 0,
+            unjoinedPrivateCount: 0,
+            unjoinedAddlistCount: 0
           });
           let note = aiDec.nextAction;
           if (aiDec.nextAction === "CLICK_INLINE" && state.inlineButtons.length) {
@@ -1139,7 +1319,9 @@ async function handleTelegramBotWebhook(req, res) {
           logs.push("🟢 <b>" + escapeHtml(acc.name || acc.phone) + ":</b> Pub:" + pubJ + " Priv:" + privJ + " | " + escapeHtml(note));
         } catch (err) {
           logs.push("🔴 <b>" + escapeHtml(acc.name || acc.phone) + ":</b> " + escapeHtml(err.message));
-        } finally { await safeDisconnect(client); }
+        } finally {
+          await safeDisconnect(client);
+        }
       })(), 48000);
     }));
     await replyBot("🚀 <b>AI REFER REPORT:</b>\n\n" + logs.join("\n"), BOT_MAIN_KB);
@@ -1149,7 +1331,10 @@ async function handleTelegramBotWebhook(req, res) {
   if (uState.step === "blockbots_pick_id" || uState.step === "folders_pick_id" || uState.step === "clean50_pick_id") {
     const modeStep = uState.step;
     const picked = matchPickedAccount(text, allAccounts);
-    if (!picked) { await replyBot("⚠️ Tap an ID button!", buildAccountPickerKeyboard(allAccounts, true)); return res.status(200).json({ ok: true }); }
+    if (!picked) {
+      await replyBot("⚠️ Tap an ID button!", buildAccountPickerKeyboard(allAccounts, true));
+      return res.status(200).json({ ok: true });
+    }
     uState.step = "";
     await fbSet(statePath, uState);
     const pool = picked.isAll ? allAccounts : allAccounts.filter(function (a) { return picked.phones.indexOf(a.phone) !== -1; });
@@ -1171,7 +1356,9 @@ async function handleTelegramBotWebhook(req, res) {
           }
         } catch (err) {
           reportLines.push("🔴 <b>" + escapeHtml(acc.name || acc.phone) + ":</b> " + escapeHtml(err.message));
-        } finally { await safeDisconnect(client); }
+        } finally {
+          await safeDisconnect(client);
+        }
       })(), 45000);
     }));
     await replyBot("✅ <b>REPORT:</b>\n\n" + reportLines.join("\n"), BOT_MAIN_KB);
@@ -1183,7 +1370,7 @@ async function handleTelegramBotWebhook(req, res) {
 }
 
 // ============================================================================
-// 7. PANEL 2 WEB UI (ZERO POPUPS + PROXIED MINI-APP + HTTP 500 AUTO-SKIP)
+// 7. PANEL 2 WEB UI (SMART DIRECT/PROXY MINI-APP + ZERO POPUPS + HTTP 500 SKIP)
 // ============================================================================
 function renderPanel2UI() {
   return String.raw`<!DOCTYPE html>
@@ -1191,7 +1378,7 @@ function renderPanel2UI() {
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>⚡ PANEL 2 • GEMINI AI REFER, PROXIED MINI-APP &amp; 0MS SNIPER ⚡</title>
+  <title>⚡ PANEL 2 • GEMINI AI REFER, SMART MINI-APP &amp; 0MS SNIPER ⚡</title>
   <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@600;800;900&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet" />
   <style>
     :root{--bg-base:#040611;--bg-card:rgba(13,19,39,.94);--bg-input:#060916;--accent:#00f0ff;--accent-glow:rgba(0,240,255,.38);--gold:#f59e0b;--success:#10b981;--danger:#f43f5e;--purple:#a855f7;--text-main:#fff;--text-sub:#cbd5e1;--text-dim:#94a3b8;--border-glass:rgba(0,240,255,.25);--border-strong:rgba(0,240,255,.78)}
@@ -1267,17 +1454,17 @@ function renderPanel2UI() {
     </div>
   </div>
 
-  <!-- PROXIED IN-APP MINI-APP VIEWER (ZERO EXTERNAL POPUPS + ZERO SAD-FACE) -->
+  <!-- SMART IN-APP MINI-APP VIEWER (AUTO DIRECT OR PROXY, ZERO POPUPS!) -->
   <div id="real-miniapp-modal" class="hidden">
     <div class="miniapp-modal-box">
       <div class="miniapp-modal-head">
         <div>
-          <div style="font-size:12px;font-weight:800;color:#34d399;" id="ma-modal-title">🎮 PROXIED MINI-APP LIVE</div>
+          <div style="font-size:12px;font-weight:800;color:#34d399;" id="ma-modal-title">🎮 REAL MINI-APP LIVE</div>
           <div style="font-size:11px;color:#cbd5e1;font-family:monospace;" id="ma-modal-timer">Closing in 60s...</div>
         </div>
         <button type="button" class="btn btn-red btn-sm" id="btn-ma-close-now">✖ SKIP / DONE</button>
       </div>
-      <div class="miniapp-url-bar" id="ma-url-bar">🛡️ Safe In-App Proxy (No External Popups)</div>
+      <div class="miniapp-url-bar" id="ma-url-bar">🛡️ Smart In-App Mode</div>
       <iframe id="real-miniapp-iframe" class="miniapp-iframe" sandbox="allow-scripts allow-same-origin allow-forms"></iframe>
     </div>
   </div>
@@ -1288,7 +1475,7 @@ function renderPanel2UI() {
         <div class="logo-box">🧠</div>
         <div>
           <h1>KUMAR PANEL 2 • AI REFER &amp; 0MS DM SNIPER</h1>
-          <p>Zero Popups • Built-In Mini-App Proxy • HTTP 500 Auto-Skip • Hidden Links • 0ms Sniper</p>
+          <p>Zero Popups • Smart Direct/Proxy Mini-App • HTTP 500 Auto-Skip • Hidden Links • 0ms Sniper</p>
         </div>
       </div>
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
@@ -1321,7 +1508,7 @@ function renderPanel2UI() {
         <div class="card-title">🖥️ LIVE AI THINKING &amp; AUTOMATION TERMINAL</div>
         <button type="button" class="btn btn-outline btn-sm" id="btn-clear-term">🧹 CLEAR</button>
       </div>
-      <div class="pipeline-monitor" id="term-box">🧠 [PANEL 2 ONLINE]: Zero-Popup Mini-App Proxy &amp; HTTP 500 Auto-Skip Shield Active!</div>
+      <div class="pipeline-monitor" id="term-box">🧠 [PANEL 2 ONLINE]: Zero-Popup Smart Mini-App Engine &amp; HTTP 500 Shield Active!</div>
     </div>
 
     <!-- TAB 1: AI REFER BOT -->
@@ -1330,7 +1517,7 @@ function renderPanel2UI() {
         <div class="card" style="border-color:var(--success);">
           <div class="card-head">
             <div class="card-title" style="color:#34d399;">🚀 LAUNCH AI REFER PIPELINE</div>
-            <span class="tag" style="border-color:var(--success);color:#34d399;">POPUP-FREE</span>
+            <span class="tag" style="border-color:var(--success);color:#34d399;">SMART ENGINE</span>
           </div>
           <div class="field"><label>1. BOT REFERRAL LINK</label><input type="text" id="inp-refer-link" class="inp" placeholder="https://t.me/RewardsEarnsBot?start=123456" /></div>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
@@ -1506,11 +1693,11 @@ function renderPanel2UI() {
         if (!d || typeof d !== "object") return;
         if (d.type === "MINIAPP_HTTP_ERROR") {
           miniAppErrorDetected = true;
-          logTerm("⚠️ <b style='color:#fda4af;'>Mini-App Target Error:</b> <code>" + (d.host || "Site") + "</code> returned HTTP <b>" + d.status + "</b> — auto-skipping in 4s!");
+          logTerm("⚠️ <b style='color:#fda4af;'>Target Site Error:</b> <code>" + (d.host || "Site") + "</code> HTTP <b>" + d.status + "</b> — skipping!");
         } else if (d.type === "MINIAPP_POPUP_BLOCKED") {
-          logTerm("🛡️ Blocked popup inside Mini-App: <code>" + String(d.url || "").substring(0, 50) + "</code>");
+          logTerm("🛡️ Blocked popup inside Mini-App");
         } else if (d.type === "MINIAPP_LOADED") {
-          logTerm("🟢 <b>Proxied Mini-App Loaded:</b> <code>" + (d.host || "") + "</code> (HTTP " + d.status + ")");
+          logTerm("🟢 <b>Mini-App Loaded:</b> <code>" + (d.host || "") + "</code> (HTTP " + d.status + ")");
         }
       });
 
@@ -1649,10 +1836,15 @@ function renderPanel2UI() {
         return (v && v !== "SELECTED") ? [v] : selectedPhones.slice();
       }
 
-      // PROXIED IN-APP MINI-APP RUNNER (ZERO AUTO-POPUP!)
+      // SMART IN-APP MINI-APP RUNNER (PRE-CHECKED: DIRECT IF ALLOWED, PROXY IF BLOCKED, AUTO-SKIP IF HTTP 500!)
       document.getElementById("btn-ma-close-now").addEventListener("click", function () { skipMiniAppHoldFlag = true; });
 
-      async function openRealMiniAppInBrowser(webViewUrl, phone, holdSeconds) {
+      async function openRealMiniAppInBrowser(webViewUrl, healthInfo, phone, holdSeconds) {
+        if (healthInfo && healthInfo.ok === false) {
+          logTerm("⚠️ <b style='color:#fda4af;'>Skipped Broken Mini-App:</b> " + (healthInfo.error || ("HTTP " + healthInfo.status)) + " (Moving to next step!)");
+          return;
+        }
+
         skipMiniAppHoldFlag = false;
         miniAppErrorDetected = false;
         var modal = document.getElementById("real-miniapp-modal");
@@ -1661,26 +1853,30 @@ function renderPanel2UI() {
         var timerEl = document.getElementById("ma-modal-timer");
         var urlBar = document.getElementById("ma-url-bar");
 
-        var hashIdx = webViewUrl.indexOf("#");
-        var basePart = hashIdx !== -1 ? webViewUrl.substring(0, hashIdx) : webViewUrl;
-        var hashPart = hashIdx !== -1 ? webViewUrl.substring(hashIdx) : "";
-        var proxiedSrc = "/api/panel2?miniapp_proxy=1&u=" + encodeURIComponent(basePart) + hashPart;
+        var useProxy = Boolean(healthInfo && healthInfo.blocksIframe);
+        var finalSrc = webViewUrl;
+        if (useProxy) {
+          var hashIdx = webViewUrl.indexOf("#");
+          var basePart = hashIdx !== -1 ? webViewUrl.substring(0, hashIdx) : webViewUrl;
+          var hashPart = hashIdx !== -1 ? webViewUrl.substring(hashIdx) : "";
+          finalSrc = "/api/panel2?miniapp_proxy=1&u=" + encodeURIComponent(basePart) + hashPart;
+        }
 
-        titleEl.textContent = "🎮 PROXIED MINI-APP (" + phone + ")";
-        urlBar.textContent = "🛡️ Safe Proxy: " + basePart.substring(0, 75);
-        frame.src = proxiedSrc;
+        titleEl.textContent = (useProxy ? "🛡️ PROXIED MINI-APP (" : "🎮 REAL MINI-APP (") + phone + ")";
+        urlBar.textContent = (useProxy ? "🛡️ Proxy Mode: " : "🟢 Real Direct Mode: ") + webViewUrl.substring(0, 72);
+        frame.src = finalSrc;
         modal.classList.remove("hidden");
 
         var remaining = holdSeconds;
-        var errorGrace = 4;
+        var errorGrace = 3;
         while (remaining > 0) {
           if (stopReferFlag || skipMiniAppHoldFlag) break;
           if (miniAppErrorDetected) {
-            timerEl.textContent = "⚠️ Site HTTP 500 • Auto-skipping in " + errorGrace + "s...";
+            timerEl.textContent = "⚠️ Site Error • Skipping in " + errorGrace + "s...";
             if (errorGrace <= 0) break;
             errorGrace--;
           } else {
-            timerEl.textContent = "In-App Proxy Running • Closing in " + remaining + "s...";
+            timerEl.textContent = "Live In-App • Auto-closing in " + remaining + "s...";
             remaining--;
           }
           await sleep(1000);
@@ -1787,7 +1983,7 @@ function renderPanel2UI() {
               actionHistory.push("CLICKED:" + chosenBtn.text);
               if (clkR.state) curState = clkR.state;
               if (clkR.callbackUrl && !miniAppOpened && !stopReferFlag) {
-                await openRealMiniAppInBrowser(clkR.callbackUrl, phone, miniHold);
+                await openRealMiniAppInBrowser(clkR.callbackUrl, clkR.callbackUrlHealth || null, phone, miniHold);
                 miniAppOpened = true;
               }
               continue;
@@ -1815,7 +2011,7 @@ function renderPanel2UI() {
                 phone: phone, botUser: botUser, appShortName: appShortName, startParam: startParam, miniAppButton: maBtns[maBtns.length - 1] || null
               });
               if (maRes && maRes.webViewUrl) {
-                await openRealMiniAppInBrowser(maRes.webViewUrl, phone, miniHold);
+                await openRealMiniAppInBrowser(maRes.webViewUrl, maRes.health || null, phone, miniHold);
                 miniAppOpened = true;
                 var refS = await apiCall("refer_ai_refresh_chat", { phone: phone, botUser: botUser });
                 if (refS && refS.state) curState = refS.state;
@@ -2059,10 +2255,16 @@ async function handler(req, res) {
         }
         const polled = await waitForBotReply(client, botEntity, prevMaxId, null, null, null, 10000);
         return res.status(200).json({
-          success: true, botUser: parsed.botUser, appShortName: parsed.appShortName,
-          startParam: parsed.startParam, replyType: polled.replyType, state: extractDeepStateFromMessages(polled.messages, parsed.botUser)
+          success: true,
+          botUser: parsed.botUser,
+          appShortName: parsed.appShortName,
+          startParam: parsed.startParam,
+          replyType: polled.replyType,
+          state: extractDeepStateFromMessages(polled.messages, parsed.botUser)
         });
-      } finally { await safeDisconnect(client); }
+      } finally {
+        await safeDisconnect(client);
+      }
     }
 
     if (action === "refer_ai_click_inline") {
@@ -2072,17 +2274,40 @@ async function handler(req, res) {
       try {
         const botEntity = await client.getInputEntity(body.botUser);
         const btn = body.button || {};
-        let callbackAlert = "", callbackUrl = "", summary = "Clicked [" + (btn.text || "Button") + "]";
+        let callbackAlert = "";
+        let callbackUrl = "";
+        let callbackUrlHealth = null;
+        let summary = "Clicked [" + (btn.text || "Button") + "]";
         if (btn.hasData && btn.dataHex) {
           try {
             const cb = await client.invoke(new Api.messages.GetBotCallbackAnswer({ peer: botEntity, msgId: Number(btn.msgId || body.msgId), data: Buffer.from(btn.dataHex, "hex") }));
             if (cb && cb.message) { callbackAlert = String(cb.message); summary += " ➔ " + callbackAlert; }
-            if (cb && cb.url) callbackUrl = String(cb.url);
+            if (cb && cb.url) {
+              callbackUrl = String(cb.url);
+              callbackUrlHealth = await inspectMiniAppUrlHealth(callbackUrl);
+            }
           } catch (e) {}
         }
-        const polled = await waitForBotReply(client, botEntity, Number(body.prevMaxMsgId || 0), Number(btn.msgId || 0), body.prevEditDate !== undefined ? Number(body.prevEditDate) : null, body.prevText !== undefined ? String(body.prevText) : null, 10000);
-        return res.status(200).json({ success: true, summary: summary, callbackAlert: callbackAlert, callbackUrl: callbackUrl, state: extractDeepStateFromMessages(polled.messages, body.botUser) });
-      } finally { await safeDisconnect(client); }
+        const polled = await waitForBotReply(
+          client,
+          botEntity,
+          Number(body.prevMaxMsgId || 0),
+          Number(btn.msgId || 0),
+          body.prevEditDate !== undefined ? Number(body.prevEditDate) : null,
+          body.prevText !== undefined ? String(body.prevText) : null,
+          10000
+        );
+        return res.status(200).json({
+          success: true,
+          summary: summary,
+          callbackAlert: callbackAlert,
+          callbackUrl: callbackUrl,
+          callbackUrlHealth: callbackUrlHealth,
+          state: extractDeepStateFromMessages(polled.messages, body.botUser)
+        });
+      } finally {
+        await safeDisconnect(client);
+      }
     }
 
     if (action === "refer_ai_share_contact") {
@@ -2095,11 +2320,14 @@ async function handler(req, res) {
         await client.invoke(new Api.messages.SendMedia({
           peer: botEntity,
           media: new Api.InputMediaContact({ phoneNumber: String(me.phone || acc.phone).replace("+", ""), firstName: me.firstName || acc.name || "User", lastName: me.lastName || "", vcard: "" }),
-          message: "", randomId: BigInt(Math.floor(Math.random() * 1e12))
+          message: "",
+          randomId: BigInt(Math.floor(Math.random() * 1e12))
         }));
         const polled = await waitForBotReply(client, botEntity, Number(body.prevMaxMsgId || 0), null, null, null, 10000);
         return res.status(200).json({ success: true, summary: "Contact Shared (" + acc.phone + ")", state: extractDeepStateFromMessages(polled.messages, body.botUser) });
-      } finally { await safeDisconnect(client); }
+      } finally {
+        await safeDisconnect(client);
+      }
     }
 
     if (action === "refer_ai_send_text") {
@@ -2111,7 +2339,9 @@ async function handler(req, res) {
         await client.sendMessage(botEntity, { message: String(body.text || "") });
         const polled = await waitForBotReply(client, botEntity, Number(body.prevMaxMsgId || 0), null, null, null, 10000);
         return res.status(200).json({ success: true, summary: "Sent [" + body.text + "]", state: extractDeepStateFromMessages(polled.messages, body.botUser) });
-      } finally { await safeDisconnect(client); }
+      } finally {
+        await safeDisconnect(client);
+      }
     }
 
     if (action === "refer_ai_get_miniapp_url") {
@@ -2121,8 +2351,12 @@ async function handler(req, res) {
       try {
         const botEntity = await client.getInputEntity(body.botUser);
         const webViewUrl = await fetchRealMiniAppWebViewUrl(client, botEntity, body.appShortName || "", body.startParam || "", body.miniAppButton || null);
-        return res.status(200).json(webViewUrl ? { success: true, webViewUrl: webViewUrl } : { success: false, error: "No Mini-App URL returned" });
-      } finally { await safeDisconnect(client); }
+        if (!webViewUrl) return res.status(200).json({ success: false, error: "No Mini-App URL returned" });
+        const health = await inspectMiniAppUrlHealth(webViewUrl);
+        return res.status(200).json({ success: true, webViewUrl: webViewUrl, health: health });
+      } finally {
+        await safeDisconnect(client);
+      }
     }
 
     if (action === "refer_ai_refresh_chat") {
@@ -2133,7 +2367,9 @@ async function handler(req, res) {
         const botEntity = await client.getInputEntity(body.botUser);
         const msgs = await client.getMessages(botEntity, { limit: 6 });
         return res.status(200).json({ success: true, state: extractDeepStateFromMessages(msgs, body.botUser) });
-      } finally { await safeDisconnect(client); }
+      } finally {
+        await safeDisconnect(client);
+      }
     }
 
     if (action === "refer_step_join_public_batch") {
@@ -2141,7 +2377,8 @@ async function handler(req, res) {
       const channels = Array.isArray(body.channels) ? body.channels : [];
       if (!acc) return res.status(200).json({ success: false, summary: "Account missing" });
       const client = await connectAccount(acc, defaultApi);
-      let joined = 0, autoCleaned = 0;
+      let joined = 0;
+      let autoCleaned = 0;
       try {
         for (let i = 0; i < channels.length; i++) {
           try {
@@ -2151,7 +2388,9 @@ async function handler(req, res) {
           } catch (e) {}
         }
         return res.status(200).json({ success: true, summary: "Joined " + joined + "/" + channels.length + " Public" + (autoCleaned ? " (Cleaned " + autoCleaned + " old)" : "") });
-      } finally { await safeDisconnect(client); }
+      } finally {
+        await safeDisconnect(client);
+      }
     }
 
     if (action === "refer_step_join_private_one") {
@@ -2161,8 +2400,11 @@ async function handler(req, res) {
       try {
         const r = await joinSingleChannelWithAutoClean(client, body.channelUrl, true);
         return res.status(200).json({ success: true, summary: "🟢 " + r.status + (r.autoCleaned ? " (Cleaned " + r.autoCleaned + " old)" : "") });
-      } catch (e) { return res.status(200).json({ success: false, summary: "⚠️ " + e.message }); }
-      finally { await safeDisconnect(client); }
+      } catch (e) {
+        return res.status(200).json({ success: false, summary: "⚠️ " + e.message });
+      } finally {
+        await safeDisconnect(client);
+      }
     }
 
     if (action === "block_all_bots") {
@@ -2174,7 +2416,9 @@ async function handler(req, res) {
         const summary = "🚫 <b>" + escapeHtml(acc.name || acc.phone) + ":</b> Found <b>" + r.totalBotsFound + "</b> ➔ Blocked <b>" + r.blockedCount + "</b>";
         await notifyAdminBot(summary);
         return res.status(200).json({ success: true, summary: summary });
-      } finally { await safeDisconnect(client); }
+      } finally {
+        await safeDisconnect(client);
+      }
     }
 
     if (action === "make_stylish_folders") {
@@ -2186,7 +2430,9 @@ async function handler(req, res) {
         const summary = "📂 <b>" + escapeHtml(acc.name || acc.phone) + ":</b> Del <b>" + r.deletedCount + "</b> ➔ Created <b>" + r.createdCount + "/4</b> (" + escapeHtml(r.createdNames.join(", ")) + ")";
         await notifyAdminBot(summary);
         return res.status(200).json({ success: true, summary: summary });
-      } finally { await safeDisconnect(client); }
+      } finally {
+        await safeDisconnect(client);
+      }
     }
 
     if (action === "clean_oldest_channels") {
@@ -2198,7 +2444,9 @@ async function handler(req, res) {
         const summary = "🧹 <b>" + escapeHtml(acc.name || acc.phone) + ":</b> Left <b>" + r.leftCount + "</b> oldest channels";
         await notifyAdminBot(summary);
         return res.status(200).json({ success: true, summary: summary });
-      } finally { await safeDisconnect(client); }
+      } finally {
+        await safeDisconnect(client);
+      }
     }
 
     if (action === "save_scheduled_dm") {
@@ -2225,9 +2473,17 @@ async function handler(req, res) {
       if (body.jobId) {
         const existing = await fbGet("panel2/scheduled_dms/" + body.jobId);
         if (existing && existing.status === "FIRING") return res.status(200).json({ success: true, summary: "✅ Already fired by Cron!" });
-        if (existing) { existing.status = "FIRING"; await fbSet("panel2/scheduled_dms/" + body.jobId, existing); }
+        if (existing) {
+          existing.status = "FIRING";
+          await fbSet("panel2/scheduled_dms/" + body.jobId, existing);
+        }
       }
-      const execRes = await executePrecisionFirstDm(allAccounts, defaultApi, { phones: body.phones, target: body.target, message: body.message, fireEpochMs: body.fireEpochMs });
+      const execRes = await executePrecisionFirstDm(allAccounts, defaultApi, {
+        phones: body.phones,
+        target: body.target,
+        message: body.message,
+        fireEpochMs: body.fireEpochMs
+      });
       if (body.jobId) await fbSet("panel2/scheduled_dms/" + body.jobId, null);
       const summary = (execRes.success ? "🎯 <b>DM DELIVERED (" + execRes.sent + "/" + execRes.total + ")</b>\n" : "❌ <b>DM FAILED!</b>\n") + execRes.logs.join("\n");
       await notifyAdminBot(summary);
