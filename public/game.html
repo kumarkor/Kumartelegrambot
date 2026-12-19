@@ -1,0 +1,955 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>NEON ARCADE PRO</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    :root {
+      --bg: #070a14;
+      --card: #101629;
+      --card2: #161f38;
+      --border: #25335a;
+      --cyan: #00f0ff;
+      --green: #00ff88;
+      --pink: #ff2a6d;
+      --gold: #ffb800;
+      --text: #f1f5ff;
+      --muted: #8a99bd;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
+    body { background: var(--bg); color: var(--text); min-height: 100vh; padding-bottom: 84px; overflow-x: hidden; }
+    .topbar {
+      position: sticky; top: 0; z-index: 40;
+      background: rgba(7, 10, 20, 0.92); backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border); padding: 12px 14px;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    }
+    .brand { display: flex; align-items: center; gap: 9px; }
+    .avatar {
+      width: 36px; height: 36px; border-radius: 12px;
+      background: linear-gradient(135deg, var(--cyan), #7c3aed);
+      display: grid; place-items: center; font-weight: 800; color: #050811; font-size: 16px;
+    }
+    .brand h1 { font-size: 14px; font-weight: 800; letter-spacing: 0.4px; color: #fff; }
+    .brand small { font-size: 11px; color: var(--muted); display: block; }
+    .top-right { display: flex; align-items: center; gap: 8px; }
+    .bal-pill {
+      background: linear-gradient(135deg, rgba(0, 255, 136, 0.16), rgba(0, 240, 255, 0.14));
+      border: 1px solid rgba(0, 255, 136, 0.45); border-radius: 999px;
+      padding: 6px 12px; font-weight: 800; font-size: 13px; color: var(--green);
+      box-shadow: 0 0 14px rgba(0, 255, 136, 0.18);
+    }
+    .icon-btn {
+      background: var(--card2); border: 1px solid var(--border); color: var(--text);
+      width: 34px; height: 34px; border-radius: 10px; font-size: 15px; cursor: pointer;
+    }
+    .wrap { max-width: 520px; margin: 0 auto; padding: 14px; }
+    .screen { display: none; animation: fadeIn 0.2s ease; }
+    .screen.active { display: block; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+
+    .hero {
+      background: linear-gradient(135deg, #131c3a 0%, #1c1038 100%);
+      border: 1px solid #304278; border-radius: 18px; padding: 16px; margin-bottom: 14px;
+      position: relative; overflow: hidden;
+    }
+    .hero h2 { font-size: 18px; font-weight: 900; margin-bottom: 4px; }
+    .hero p { font-size: 12px; color: var(--muted); }
+    .hero-badge {
+      display: inline-block; margin-top: 10px; font-size: 11px; font-weight: 700;
+      padding: 4px 10px; border-radius: 999px; background: rgba(0, 240, 255, 0.14);
+      border: 1px solid rgba(0, 240, 255, 0.4); color: var(--cyan);
+    }
+
+    .grid-games { display: grid; grid-template-columns: 1fr 1fr; gap: 11px; }
+    .g-card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 16px;
+      padding: 15px 12px; text-align: left; cursor: pointer; position: relative;
+      transition: transform 0.14s, border-color 0.14s;
+    }
+    .g-card:active { transform: scale(0.97); }
+    .g-card.full { grid-column: span 2; display: flex; align-items: center; justify-content: space-between; }
+    .g-card.disabled { opacity: 0.42; filter: grayscale(0.7); pointer-events: none; }
+    .g-ico { font-size: 30px; margin-bottom: 6px; display: block; }
+    .g-card.full .g-ico { margin-bottom: 0; font-size: 36px; }
+    .g-title { font-weight: 800; font-size: 14px; color: #fff; }
+    .g-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+    .g-tag {
+      position: absolute; top: 10px; right: 10px; font-size: 10px; font-weight: 800;
+      padding: 2px 7px; border-radius: 999px; background: rgba(0, 255, 136, 0.15); color: var(--green);
+    }
+    .g-tag.off { background: rgba(255, 42, 109, 0.2); color: var(--pink); }
+
+    .panel {
+      background: var(--card); border: 1px solid var(--border); border-radius: 18px;
+      padding: 14px; margin-bottom: 12px;
+    }
+    .panel-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+    .back-btn {
+      background: var(--card2); border: 1px solid var(--border); color: var(--text);
+      padding: 6px 12px; border-radius: 10px; font-size: 12px; font-weight: 700; cursor: pointer;
+    }
+    .bet-row { display: flex; gap: 8px; margin-top: 10px; }
+    .bet-input {
+      flex: 1; background: #090e1c; border: 1px solid var(--border); border-radius: 12px;
+      color: #fff; padding: 10px 12px; font-size: 15px; font-weight: 800; outline: none;
+    }
+    .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+    .chip {
+      background: var(--card2); border: 1px solid var(--border); color: var(--text);
+      padding: 5px 10px; border-radius: 8px; font-size: 12px; font-weight: 700; cursor: pointer;
+    }
+    .btn {
+      width: 100%; border: none; border-radius: 12px; padding: 12px; font-size: 14px;
+      font-weight: 800; cursor: pointer; margin-top: 10px; letter-spacing: 0.3px;
+    }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-cyan { background: linear-gradient(135deg, #00f0ff, #0095ff); color: #050a14; }
+    .btn-green { background: linear-gradient(135deg, #00ff88, #00c46a); color: #04120a; }
+    .btn-pink { background: linear-gradient(135deg, #ff2a6d, #d91b56); color: #fff; }
+    .btn-gold { background: linear-gradient(135deg, #ffcc00, #ff8800); color: #120b00; }
+
+    /* Aviator Canvas */
+    .avi-box {
+      position: relative; background: radial-gradient(circle at 30% 70%, #1c1240, #070b18 75%);
+      border: 1px solid var(--border); border-radius: 14px; height: 200px; overflow: hidden;
+    }
+    #aviCanvas { width: 100%; height: 100%; display: block; }
+    .avi-mult {
+      position: absolute; inset: 0; display: grid; place-items: center;
+      font-size: 42px; font-weight: 900; text-shadow: 0 0 24px rgba(0, 240, 255, 0.7); pointer-events: none;
+    }
+    .avi-mult.crashed { color: var(--pink); text-shadow: 0 0 24px rgba(255, 42, 109, 0.8); }
+
+    /* Mines 5x5 Grid */
+    .mines-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 7px; margin: 10px 0; }
+    .m-tile {
+      aspect-ratio: 1; background: var(--card2); border: 1px solid #2b3c6b; border-radius: 11px;
+      font-size: 20px; display: grid; place-items: center; cursor: pointer; transition: transform 0.12s;
+    }
+    .m-tile:active { transform: scale(0.92); }
+    .m-tile.gem { background: rgba(0, 255, 136, 0.18); border-color: var(--green); box-shadow: 0 0 12px rgba(0, 255, 136, 0.25); }
+    .m-tile.bomb { background: rgba(255, 42, 109, 0.24); border-color: var(--pink); }
+
+    /* Chicken Road */
+    .road-wrap { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin: 12px 0; }
+    .lane {
+      background: #141c33; border: 1px dashed #324470; border-radius: 10px;
+      padding: 12px 4px; text-align: center; font-size: 11px; font-weight: 800; color: var(--muted);
+    }
+    .lane .ico { font-size: 22px; display: block; margin-bottom: 4px; }
+    .lane.safe { background: rgba(0, 255, 136, 0.15); border-color: var(--green); color: var(--green); }
+    .lane.hit { background: rgba(255, 42, 109, 0.2); border-color: var(--pink); color: var(--pink); }
+
+    /* Color Wheel */
+    .wheel-stage { display: grid; place-items: center; padding: 14px 0; position: relative; }
+    .pointer { font-size: 20px; margin-bottom: -8px; z-index: 5; }
+    .wheel {
+      width: 170px; height: 170px; border-radius: 50%; border: 4px solid #fff;
+      background: conic-gradient(
+        #00d474 0deg 36deg,
+        #ff2a55 36deg 108deg,
+        #1e2538 108deg 180deg,
+        #ff2a55 180deg 252deg,
+        #1e2538 252deg 324deg,
+        #ff2a55 324deg 360deg
+      );
+      transition: transform 2.2s cubic-bezier(0.15, 0.85, 0.2, 1);
+      box-shadow: 0 0 28px rgba(0, 240, 255, 0.25);
+    }
+    .clr-picks { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-top: 10px; }
+    .clr-btn { padding: 10px 6px; border-radius: 10px; border: 2px solid transparent; font-weight: 800; font-size: 12px; cursor: pointer; color: #fff; }
+    .clr-btn.sel { border-color: #fff; box-shadow: 0 0 12px rgba(255,255,255,0.4); }
+
+    /* Mega Slots */
+    .slots-box {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px;
+      background: #080c1a; border: 2px solid var(--gold); border-radius: 14px; padding: 18px 12px; margin: 12px 0;
+    }
+    .reel {
+      background: var(--card2); border-radius: 12px; height: 78px;
+      display: grid; place-items: center; font-size: 40px; border: 1px solid var(--border);
+    }
+
+    /* Admin Toggle Row */
+    .toggle-row {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 11px 12px; background: var(--card2); border: 1px solid var(--border);
+      border-radius: 12px; margin-bottom: 8px;
+    }
+    .sw-btn {
+      padding: 6px 14px; border-radius: 999px; border: none; font-weight: 800; font-size: 12px; cursor: pointer;
+    }
+    .sw-on { background: var(--green); color: #04140a; }
+    .sw-off { background: var(--pink); color: #fff; }
+
+    .list-item {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 10px 12px; background: var(--card2); border-radius: 10px;
+      margin-bottom: 7px; font-size: 13px; border: 1px solid var(--border);
+    }
+
+    /* Bottom Nav */
+    .nav {
+      position: fixed; bottom: 0; left: 0; right: 0; z-index: 50;
+      background: rgba(9, 13, 26, 0.96); backdrop-filter: blur(12px);
+      border-top: 1px solid var(--border); display: flex; justify-content: space-around; padding: 8px 6px;
+    }
+    .nav button {
+      background: none; border: none; color: var(--muted); font-size: 11px; font-weight: 700;
+      display: flex; flex-direction: column; align-items: center; gap: 3px; cursor: pointer; padding: 4px 12px;
+    }
+    .nav button span { font-size: 18px; }
+    .nav button.active { color: var(--cyan); }
+
+    /* Toast & Lock Screen */
+    #toast {
+      position: fixed; top: 68px; left: 50%; transform: translateX(-50%);
+      background: #182342; border: 1px solid var(--cyan); color: #fff;
+      padding: 9px 16px; border-radius: 999px; font-size: 12px; font-weight: 700;
+      z-index: 100; display: none; box-shadow: 0 8px 25px rgba(0, 0, 0, 0.6); text-align: center; max-width: 92%;
+    }
+    .lock-box { text-align: center; padding: 48px 18px; }
+    .lock-box .big { font-size: 56px; margin-bottom: 12px; }
+  </style>
+</head>
+<body>
+  <div id="toast"></div>
+
+  <div class="topbar">
+    <div class="brand">
+      <div class="avatar" id="uAvatar">P</div>
+      <div>
+        <h1 id="brandTitle">NEON ARCADE PRO</h1>
+        <small id="uMeta">Connecting...</small>
+      </div>
+    </div>
+    <div class="top-right">
+      <div class="bal-pill">₹<span id="uBal">0</span></div>
+      <button class="icon-btn" id="sndBtn" onclick="toggleSound()">🔊</button>
+    </div>
+  </div>
+
+  <div class="wrap">
+    <!-- LOCKED / LOADING SCREEN -->
+    <div id="scrLock" class="screen active">
+      <div class="panel lock-box">
+        <div class="big" id="lockIco">⚡</div>
+        <h2 id="lockTitle">Loading Arcade...</h2>
+        <p id="lockDesc" style="color:var(--muted);font-size:13px;margin-top:8px;">Verifying Telegram session & wallet...</p>
+      </div>
+    </div>
+
+    <!-- LOBBY SCREEN -->
+    <div id="scrLobby" class="screen">
+      <div class="hero">
+        <h2>🎮 24/7 Live Neon Arcade</h2>
+        <p>100% Server-Verified Games • Instant ₹ Payouts</p>
+        <div class="hero-badge" id="liveCountBadge">🟢 5 Games Online</div>
+      </div>
+
+      <div class="grid-games">
+        <div class="g-card full" id="card_aviator" onclick="openGame('aviator')">
+          <div>
+            <div class="g-title">✈️ Aviator Rocket Crash</div>
+            <div class="g-sub">Live flight multiplier up to 18x — Cash Out fast!</div>
+          </div>
+          <span class="g-ico">🚀</span>
+          <span class="g-tag" id="tag_aviator">LIVE</span>
+        </div>
+
+        <div class="g-card" id="card_mines" onclick="openGame('mines')">
+          <span class="g-tag" id="tag_mines">LIVE</span>
+          <span class="g-ico">💣</span>
+          <div class="g-title">Mines 5x5</div>
+          <div class="g-sub">Find 💎 & avoid bombs</div>
+        </div>
+
+        <div class="g-card" id="card_chicken" onclick="openGame('chicken')">
+          <span class="g-tag" id="tag_chicken">LIVE</span>
+          <span class="g-ico">🐔</span>
+          <div class="g-title">Chicken Road</div>
+          <div class="g-sub">6 lanes • up to 8.8x</div>
+        </div>
+
+        <div class="g-card" id="card_color" onclick="openGame('color')">
+          <span class="g-tag" id="tag_color">LIVE</span>
+          <span class="g-ico">🎡</span>
+          <div class="g-title">Color Wheel</div>
+          <div class="g-sub">Red/Black 1.9x • Green 8x</div>
+        </div>
+
+        <div class="g-card" id="card_slots" onclick="openGame('slots')">
+          <span class="g-tag" id="tag_slots">LIVE</span>
+          <span class="g-ico">🎰</span>
+          <div class="g-title">Mega 777 Slots</div>
+          <div class="g-sub">Jackpot up to 10x!</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- GAME 1: AVIATOR -->
+    <div id="scrAviator" class="screen">
+      <div class="panel">
+        <div class="panel-head">
+          <button class="back-btn" onclick="showTab('lobby')">← Lobby</button>
+          <b>✈️ AVIATOR CRASH</b>
+          <span style="font-size:12px;color:var(--cyan)" id="aviStatus">READY</span>
+        </div>
+        <div class="avi-box">
+          <canvas id="aviCanvas" width="460" height="200"></canvas>
+          <div class="avi-mult" id="aviMult">1.00x</div>
+        </div>
+        <div class="bet-row">
+          <input type="number" id="aviBet" class="bet-input" value="10" placeholder="Bet ₹" />
+        </div>
+        <div class="chips">
+          <button class="chip" onclick="setBet('aviBet',5)">₹5</button>
+          <button class="chip" onclick="setBet('aviBet',10)">₹10</button>
+          <button class="chip" onclick="setBet('aviBet',20)">₹20</button>
+          <button class="chip" onclick="setBet('aviBet',50)">₹50</button>
+          <button class="chip" onclick="setBet('aviBet',100)">₹100</button>
+        </div>
+        <button class="btn btn-cyan" id="aviStartBtn" onclick="startAviator()">🚀 LAUNCH FLIGHT</button>
+        <button class="btn btn-green" id="aviOutBtn" onclick="cashoutAviator()" style="display:none;">💰 CASH OUT</button>
+      </div>
+    </div>
+
+    <!-- GAME 2: MINES 5x5 -->
+    <div id="scrMines" class="screen">
+      <div class="panel">
+        <div class="panel-head">
+          <button class="back-btn" onclick="showTab('lobby')">← Lobby</button>
+          <b>💣 MINES 5x5</b>
+          <span style="font-size:12px;color:var(--green)" id="minesMultLbl">1.00x</span>
+        </div>
+        <div class="mines-grid" id="minesGrid"></div>
+        <div class="bet-row">
+          <input type="number" id="minesBet" class="bet-input" value="10" placeholder="Bet ₹" />
+          <select id="minesBombs" class="bet-input" style="max-width:125px;">
+            <option value="3">3 Bombs</option>
+            <option value="5">5 Bombs</option>
+            <option value="10">10 Bombs</option>
+          </select>
+        </div>
+        <button class="btn btn-cyan" id="minesStartBtn" onclick="startMines()">💣 START MINES</button>
+        <button class="btn btn-green" id="minesOutBtn" onclick="cashoutMines()" style="display:none;">💰 CASH OUT</button>
+      </div>
+    </div>
+
+    <!-- GAME 3: CHICKEN ROAD -->
+    <div id="scrChicken" class="screen">
+      <div class="panel">
+        <div class="panel-head">
+          <button class="back-btn" onclick="showTab('lobby')">← Lobby</button>
+          <b>🐔 CHICKEN ROAD</b>
+          <span style="font-size:12px;color:var(--gold)" id="chkMultLbl">1.00x</span>
+        </div>
+        <div class="road-wrap" id="chkRoad"></div>
+        <div class="bet-row">
+          <input type="number" id="chkBet" class="bet-input" value="10" placeholder="Bet ₹" />
+        </div>
+        <div class="chips">
+          <button class="chip" onclick="setBet('chkBet',5)">₹5</button>
+          <button class="chip" onclick="setBet('chkBet',20)">₹20</button>
+          <button class="chip" onclick="setBet('chkBet',50)">₹50</button>
+          <button class="chip" onclick="setBet('chkBet',100)">₹100</button>
+        </div>
+        <button class="btn btn-cyan" id="chkStartBtn" onclick="startChicken()">🐔 START CROSSING</button>
+        <div style="display:flex;gap:8px;margin-top:10px;" id="chkControls" hidden>
+          <button class="btn btn-gold" style="margin:0" onclick="stepChicken()">➡️ JUMP NEXT</button>
+          <button class="btn btn-green" style="margin:0" id="chkOutBtn" onclick="cashoutChicken()">💰 CASH OUT</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- GAME 4: COLOR WHEEL -->
+    <div id="scrColor" class="screen">
+      <div class="panel">
+        <div class="panel-head">
+          <button class="back-btn" onclick="showTab('lobby')">← Lobby</button>
+          <b>🎡 COLOR WHEEL</b>
+          <span style="font-size:12px;color:var(--cyan)">8x GREEN</span>
+        </div>
+        <div class="wheel-stage">
+          <div class="pointer">🔻</div>
+          <div class="wheel" id="colorWheel"></div>
+        </div>
+        <div class="clr-picks">
+          <button class="clr-btn sel" id="pickRED" style="background:#d92048" onclick="pickColor('RED')">🔴 RED 1.9x</button>
+          <button class="clr-btn" id="pickBLACK" style="background:#232b42" onclick="pickColor('BLACK')">⚫ BLACK 1.9x</button>
+          <button class="clr-btn" id="pickGREEN" style="background:#009e55" onclick="pickColor('GREEN')">🟢 GREEN 8x</button>
+        </div>
+        <div class="bet-row">
+          <input type="number" id="clrBet" class="bet-input" value="10" placeholder="Bet ₹" />
+        </div>
+        <button class="btn btn-cyan" id="clrSpinBtn" onclick="spinColor()">🎡 SPIN WHEEL</button>
+      </div>
+    </div>
+
+    <!-- GAME 5: MEGA SLOTS -->
+    <div id="scrSlots" class="screen">
+      <div class="panel">
+        <div class="panel-head">
+          <button class="back-btn" onclick="showTab('lobby')">← Lobby</button>
+          <b>🎰 MEGA 777 SLOTS</b>
+          <span style="font-size:12px;color:var(--gold)">10x JACKPOT</span>
+        </div>
+        <div class="slots-box">
+          <div class="reel" id="reel0">7️⃣</div>
+          <div class="reel" id="reel1">💎</div>
+          <div class="reel" id="reel2">7️⃣</div>
+        </div>
+        <div class="bet-row">
+          <input type="number" id="slotBet" class="bet-input" value="10" placeholder="Bet ₹" />
+        </div>
+        <div class="chips">
+          <button class="chip" onclick="setBet('slotBet',5)">₹5</button>
+          <button class="chip" onclick="setBet('slotBet',20)">₹20</button>
+          <button class="chip" onclick="setBet('slotBet',50)">₹50</button>
+          <button class="chip" onclick="setBet('slotBet',100)">₹100</button>
+        </div>
+        <button class="btn btn-gold" id="slotSpinBtn" onclick="spinSlots()">🎰 SPIN REELS</button>
+      </div>
+    </div>
+
+    <!-- LEADERBOARD SCREEN -->
+    <div id="scrTop" class="screen">
+      <div class="panel">
+        <h3 style="margin-bottom:10px;">🏆 Top 10 Richest Players</h3>
+        <div id="topList"></div>
+      </div>
+    </div>
+
+    <!-- HISTORY SCREEN -->
+    <div id="scrHist" class="screen">
+      <div class="panel">
+        <h3 style="margin-bottom:10px;">📜 Recent Wallet & Game Activity</h3>
+        <div id="histList"></div>
+      </div>
+    </div>
+
+    <!-- OWNER ADMIN PANEL INSIDE MINI APP (LIVE GAME ON/OFF!) -->
+    <div id="scrAdmin" class="screen">
+      <div class="panel">
+        <h3 style="margin-bottom:10px;">👑 Mini App Games ON / OFF</h3>
+        <p style="font-size:12px;color:var(--muted);margin-bottom:12px;">Changes sync live with your Telegram Bot Admin Panel!</p>
+        <div id="adminGameToggles"></div>
+      </div>
+      <div class="panel">
+        <h3 style="margin-bottom:10px;">⚙️ Arcade Settings</h3>
+        <label style="font-size:12px;color:var(--muted);">Arcade Title</label>
+        <input type="text" id="admTitle" class="bet-input" style="width:100%;margin:4px 0 10px;" />
+        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;">
+          <div>
+            <label style="font-size:11px;color:var(--muted);">Min Bet ₹</label>
+            <input type="number" id="admMinBet" class="bet-input" style="width:100%;margin-top:4px;" />
+          </div>
+          <div>
+            <label style="font-size:11px;color:var(--muted);">Max Bet ₹</label>
+            <input type="number" id="admMaxBet" class="bet-input" style="width:100%;margin-top:4px;" />
+          </div>
+          <div>
+            <label style="font-size:11px;color:var(--muted);">Win Rate %</label>
+            <input type="number" id="admWinRate" class="bet-input" style="width:100%;margin-top:4px;" />
+          </div>
+        </div>
+        <button class="btn btn-green" onclick="saveAdminSettings()">💾 SAVE SETTINGS LIVE</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- BOTTOM NAVIGATION -->
+  <div class="nav" id="bottomNav" style="display:none;">
+    <button id="navLobby" class="active" onclick="showTab('lobby')"><span>🎮</span>Games</button>
+    <button id="navTop" onclick="showTab('top')"><span>🏆</span>Top</button>
+    <button id="navHist" onclick="showTab('hist')"><span>📜</span>History</button>
+    <button id="navAdmin" style="display:none;" onclick="showTab('admin')"><span>👑</span>Admin</button>
+  </div>
+
+<script>
+const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
+if (tg) { tg.ready(); tg.expand(); }
+
+const params = new URLSearchParams(location.search);
+const BOT_ID = params.get("botId") || "";
+const UID = (tg && tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.id)
+  ? String(tg.initDataUnsafe.user.id)
+  : (params.get("uid") || "");
+const USER_NAME = (tg && tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.first_name)
+  ? tg.initDataUnsafe.user.first_name
+  : "Player";
+
+let STATE = {
+  isOwner: false,
+  balance: 0,
+  enabledGames: { aviator: true, mines: true, chicken: true, color: true, slots: true },
+  minBet: 5, maxBet: 5000, winRatePct: 45,
+  soundOn: true,
+  aviActive: false, aviStartedAt: 0, aviRaf: null, aviNextCheck: 1.35,
+  minesActive: false,
+  chkActive: false, chkLane: 0,
+  clrPick: "RED", wheelAngle: 0
+};
+
+// Synthesized Web Audio SFX (0 external files!)
+const AudioCtx = window.AudioContext || window.webkitAudioContext;
+let actx = null;
+function playTone(freq, dur = 0.09, type = "sine") {
+  if (!STATE.soundOn || !AudioCtx) return;
+  try {
+    if (!actx) actx = new AudioCtx();
+    const osc = actx.createOscillator();
+    const gain = actx.createGain();
+    osc.type = type; osc.frequency.value = freq;
+    gain.gain.setValueAtTime(0.08, actx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, actx.currentTime + dur);
+    osc.connect(gain); gain.connect(actx.destination);
+    osc.start(); osc.stop(actx.currentTime + dur);
+  } catch (e) {}
+}
+function toggleSound() {
+  STATE.soundOn = !STATE.soundOn;
+  document.getElementById("sndBtn").textContent = STATE.soundOn ? "🔊" : "🔇";
+}
+
+function toast(msg) {
+  const el = document.getElementById("toast");
+  el.textContent = msg; el.style.display = "block";
+  clearTimeout(window._tt);
+  window._tt = setTimeout(() => { el.style.display = "none"; }, 2800);
+}
+
+function setBet(id, val) {
+  playTone(520, 0.05);
+  document.getElementById(id).value = val;
+}
+
+function updateBal(val) {
+  STATE.balance = Number(val || 0);
+  document.getElementById("uBal").textContent = Number.isInteger(STATE.balance) ? STATE.balance : STATE.balance.toFixed(2);
+}
+
+async function apiCall(action, extra = {}) {
+  const res = await fetch("/api/game_api", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ botId: BOT_ID, uid: UID, userName: USER_NAME, action, ...extra })
+  });
+  return await res.json();
+}
+
+function showScreen(id) {
+  document.querySelectorAll(".screen").forEach((s) => s.classList.remove("active"));
+  document.getElementById(id).classList.add("active");
+}
+
+function showTab(tab) {
+  playTone(440, 0.04);
+  document.querySelectorAll(".nav button").forEach((b) => b.classList.remove("active"));
+  if (tab === "lobby") { showScreen("scrLobby"); document.getElementById("navLobby").classList.add("active"); }
+  if (tab === "top") { showScreen("scrTop"); document.getElementById("navTop").classList.add("active"); }
+  if (tab === "hist") { showScreen("scrHist"); document.getElementById("navHist").classList.add("active"); }
+  if (tab === "admin") { renderAdminToggles(); showScreen("scrAdmin"); document.getElementById("navAdmin").classList.add("active"); }
+}
+
+function applyGamesVisibility() {
+  const g = STATE.enabledGames;
+  let online = 0;
+  ["aviator", "mines", "chicken", "color", "slots"].forEach((k) => {
+    const on = Boolean(g[k]);
+    if (on) online++;
+    const card = document.getElementById("card_" + k);
+    const tag = document.getElementById("tag_" + k);
+    if (card) card.classList.toggle("disabled", !on);
+    if (tag) { tag.textContent = on ? "LIVE" : "OFF"; tag.classList.toggle("off", !on); }
+  });
+  document.getElementById("liveCountBadge").textContent = `🟢 ${online} / 5 Games Online`;
+}
+
+function openGame(gKey) {
+  if (!STATE.enabledGames[gKey]) { toast("🔴 This game is currently OFF!"); return; }
+  playTone(620, 0.06);
+  if (gKey === "aviator") { showScreen("scrAviator"); drawAviCanvas(1.0, false); }
+  if (gKey === "mines") { showScreen("scrMines"); buildMinesGrid(); }
+  if (gKey === "chicken") { showScreen("scrChicken"); renderChickenRoad(0, false); }
+  if (gKey === "color") { showScreen("scrColor"); }
+  if (gKey === "slots") { showScreen("scrSlots"); }
+}
+
+function renderHistory(arr) {
+  const box = document.getElementById("histList");
+  if (!arr || !arr.length) { box.innerHTML = `<div class="list-item" style="color:var(--muted)">No activity yet.</div>`; return; }
+  box.innerHTML = arr.map((line) => `<div class="list-item"><span>${line}</span></div>`).join("");
+}
+
+function renderAdminToggles() {
+  const names = { aviator: "✈️ Aviator Crash", mines: "💣 Mines 5x5", chicken: "🐔 Chicken Road", color: "🎡 Color Wheel", slots: "🎰 Mega 777 Slots" };
+  const box = document.getElementById("adminGameToggles");
+  box.innerHTML = Object.keys(names).map((k) => {
+    const on = Boolean(STATE.enabledGames[k]);
+    return `<div class="toggle-row"><b>${names[k]}</b><button class="sw-btn ${on ? "sw-on" : "sw-off"}" onclick="toggleGameAdmin('${k}')">${on ? "ON 🟢" : "OFF 🔴"}</button></div>`;
+  }).join("");
+}
+
+async function toggleGameAdmin(gKey) {
+  playTone(540, 0.05);
+  const r = await apiCall("admin_toggle_game", { game: gKey });
+  if (r.ok) {
+    STATE.enabledGames = r.enabledGames;
+    applyGamesVisibility();
+    renderAdminToggles();
+    toast("✅ Game status updated live!");
+  } else toast(r.error || "Failed");
+}
+
+async function saveAdminSettings() {
+  const r = await apiCall("admin_save_settings", {
+    brandTitle: document.getElementById("admTitle").value,
+    minBet: document.getElementById("admMinBet").value,
+    maxBet: document.getElementById("admMaxBet").value,
+    winRatePct: document.getElementById("admWinRate").value
+  });
+  if (r.ok) {
+    STATE.minBet = r.config.minBet; STATE.maxBet = r.config.maxBet; STATE.winRatePct = r.config.winRatePct;
+    document.getElementById("brandTitle").textContent = r.brandTitle;
+    toast("✅ Arcade settings saved live!");
+  } else toast(r.error || "Error");
+}
+
+// ============================================================================
+// GAME 1: AVIATOR CANVAS ENGINE
+// ============================================================================
+function drawAviCanvas(mult, crashed) {
+  const cv = document.getElementById("aviCanvas");
+  const ctx = cv.getContext("2d");
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  const prog = Math.min(1, (mult - 1) / 5);
+  const endX = 35 + prog * (cv.width - 80);
+  const endY = cv.height - 25 - Math.pow(prog, 0.85) * (cv.height - 55);
+
+  ctx.beginPath();
+  ctx.moveTo(20, cv.height - 20);
+  ctx.quadraticCurveTo(endX * 0.55, cv.height - 22, endX, endY);
+  ctx.strokeStyle = crashed ? "#ff2a6d" : "#00f0ff";
+  ctx.lineWidth = 4;
+  ctx.stroke();
+
+  ctx.font = "28px sans-serif";
+  ctx.fillText(crashed ? "💥" : "🚀", endX - 12, endY + 6);
+}
+
+async function startAviator() {
+  const bet = parseFloat(document.getElementById("aviBet").value);
+  const btn = document.getElementById("aviStartBtn");
+  btn.disabled = true;
+  const r = await apiCall("aviator_start", { bet });
+  btn.disabled = false;
+  if (!r.ok) { toast(r.error || "Error"); return; }
+
+  updateBal(r.balance);
+  STATE.aviActive = true;
+  STATE.aviStartedAt = Date.now();
+  STATE.aviNextCheck = 1.35;
+  document.getElementById("aviStartBtn").style.display = "none";
+  document.getElementById("aviOutBtn").style.display = "block";
+  document.getElementById("aviMult").classList.remove("crashed");
+  document.getElementById("aviStatus").textContent = "FLYING";
+  playTone(680, 0.12, "triangle");
+
+  const loop = async () => {
+    if (!STATE.aviActive) return;
+    const secs = (Date.now() - STATE.aviStartedAt) / 1000;
+    const mult = Number(Math.exp(0.145 * secs).toFixed(2));
+    document.getElementById("aviMult").textContent = mult.toFixed(2) + "x";
+    document.getElementById("aviOutBtn").textContent = `💰 CASH OUT ₹${(bet * mult).toFixed(2)}`;
+    drawAviCanvas(mult, false);
+
+    if (mult >= STATE.aviNextCheck) {
+      STATE.aviNextCheck = Number((STATE.aviNextCheck * 1.38).toFixed(2));
+      const chk = await apiCall("aviator_check");
+      if (chk && chk.crashed && STATE.aviActive) {
+        finishAviatorCrash(chk);
+        return;
+      }
+    }
+    STATE.aviRaf = requestAnimationFrame(loop);
+  };
+  STATE.aviRaf = requestAnimationFrame(loop);
+}
+
+function finishAviatorCrash(res) {
+  STATE.aviActive = false;
+  cancelAnimationFrame(STATE.aviRaf);
+  playTone(130, 0.28, "sawtooth");
+  document.getElementById("aviMult").textContent = `💥 ${res.crashPoint}x`;
+  document.getElementById("aviMult").classList.add("crashed");
+  document.getElementById("aviStatus").textContent = "CRASHED";
+  document.getElementById("aviOutBtn").style.display = "none";
+  document.getElementById("aviStartBtn").style.display = "block";
+  drawAviCanvas(res.crashPoint, true);
+  if (res.history) renderHistory(res.history);
+  toast(`💥 Plane crashed at ${res.crashPoint}x!`);
+}
+
+async function cashoutAviator() {
+  if (!STATE.aviActive) return;
+  const secs = (Date.now() - STATE.aviStartedAt) / 1000;
+  const clientMult = Number(Math.exp(0.145 * secs).toFixed(2));
+  STATE.aviActive = false;
+  cancelAnimationFrame(STATE.aviRaf);
+
+  const r = await apiCall("aviator_cashout", { clientMult });
+  document.getElementById("aviOutBtn").style.display = "none";
+  document.getElementById("aviStartBtn").style.display = "block";
+  if (r.crashed) { finishAviatorCrash(r); return; }
+  if (r.ok && r.cashed) {
+    playTone(920, 0.16, "triangle");
+    updateBal(r.balance);
+    if (r.history) renderHistory(r.history);
+    document.getElementById("aviStatus").textContent = `WON ₹${r.won}`;
+    toast(`🎉 Cashed Out +₹${r.won} (${r.mult}x)!`);
+  }
+}
+
+// ============================================================================
+// GAME 2: MINES 5x5
+// ============================================================================
+function buildMinesGrid() {
+  const box = document.getElementById("minesGrid");
+  box.innerHTML = "";
+  for (let i = 0; i < 25; i++) {
+    const d = document.createElement("div");
+    d.className = "m-tile"; d.id = "mt_" + i; d.textContent = "🟦";
+    d.onclick = () => tapMine(i);
+    box.appendChild(d);
+  }
+}
+
+async function startMines() {
+  const bet = parseFloat(document.getElementById("minesBet").value);
+  const bombs = parseInt(document.getElementById("minesBombs").value, 10);
+  const r = await apiCall("mines_start", { bet, bombs });
+  if (!r.ok) { toast(r.error || "Error"); return; }
+  updateBal(r.balance);
+  STATE.minesActive = true;
+  buildMinesGrid();
+  document.getElementById("minesMultLbl").textContent = `Next: ${r.nextMult}x`;
+  document.getElementById("minesStartBtn").style.display = "none";
+  document.getElementById("minesOutBtn").style.display = "block";
+  document.getElementById("minesOutBtn").textContent = `❌ Cancel & Refund ₹${bet}`;
+  playTone(580, 0.08);
+}
+
+async function tapMine(idx) {
+  if (!STATE.minesActive) return;
+  const r = await apiCall("mines_tap", { idx });
+  if (!r.ok) return;
+  if (r.hitBomb) {
+    STATE.minesActive = false;
+    playTone(120, 0.25, "sawtooth");
+    (r.bombs || []).forEach((b) => { const el = document.getElementById("mt_" + b); if (el) { el.className = "m-tile bomb"; el.textContent = b === idx ? "💥" : "💣"; } });
+    document.getElementById("minesOutBtn").style.display = "none";
+    document.getElementById("minesStartBtn").style.display = "block";
+    if (r.history) renderHistory(r.history);
+    toast("💥 BOOM! You hit a bomb!");
+    return;
+  }
+  playTone(840, 0.08);
+  const el = document.getElementById("mt_" + idx);
+  if (el) { el.className = "m-tile gem"; el.textContent = "💎"; }
+  document.getElementById("minesMultLbl").textContent = `${r.mult}x (Next ${r.nextMult}x)`;
+  document.getElementById("minesOutBtn").textContent = `💰 CASH OUT ₹${r.currentWin} (${r.mult}x)`;
+}
+
+async function cashoutMines() {
+  if (!STATE.minesActive) return;
+  STATE.minesActive = false;
+  const r = await apiCall("mines_cashout");
+  document.getElementById("minesOutBtn").style.display = "none";
+  document.getElementById("minesStartBtn").style.display = "block";
+  if (r.ok) {
+    playTone(980, 0.16);
+    updateBal(r.balance);
+    (r.bombs || []).forEach((b) => { const el = document.getElementById("mt_" + b); if (el) el.textContent = "💣"; });
+    if (r.history) renderHistory(r.history);
+    toast(`💎 Cashed out ₹${r.won} (${r.mult}x)!`);
+  }
+}
+
+// ============================================================================
+// GAME 3: CHICKEN ROAD
+// ============================================================================
+const CHK_MULTS = [1.0, 1.28, 1.7, 2.35, 3.4, 5.2, 8.8];
+function renderChickenRoad(curLane, hit) {
+  const box = document.getElementById("chkRoad");
+  let html = "";
+  for (let i = 1; i <= 6; i++) {
+    let cls = "lane", ico = "🛣️";
+    if (i < curLane) { cls += " safe"; ico = "✅"; }
+    else if (i === curLane) { cls += hit ? " hit" : " safe"; ico = hit ? "💥" : "🐔"; }
+    html += `<div class="${cls}"><span class="ico">${ico}</span>${CHK_MULTS[i]}x</div>`;
+  }
+  box.innerHTML = html;
+}
+
+async function startChicken() {
+  const bet = parseFloat(document.getElementById("chkBet").value);
+  const r = await apiCall("chicken_start", { bet });
+  if (!r.ok) { toast(r.error || "Error"); return; }
+  updateBal(r.balance);
+  STATE.chkActive = true; STATE.chkLane = 0;
+  renderChickenRoad(0, false);
+  document.getElementById("chkMultLbl").textContent = "1.00x";
+  document.getElementById("chkStartBtn").style.display = "none";
+  document.getElementById("chkControls").hidden = false;
+  document.getElementById("chkOutBtn").textContent = `❌ Refund ₹${bet}`;
+  playTone(600, 0.08);
+}
+
+async function stepChicken() {
+  if (!STATE.chkActive) return;
+  const r = await apiCall("chicken_step");
+  if (!r.ok) return;
+  if (r.hit) {
+    STATE.chkActive = false;
+    playTone(130, 0.25, "sawtooth");
+    renderChickenRoad(r.lane, true);
+    document.getElementById("chkControls").hidden = true;
+    document.getElementById("chkStartBtn").style.display = "block";
+    if (r.history) renderHistory(r.history);
+    toast(`🚗💥 Hit on Lane #${r.lane}!`);
+    return;
+  }
+  playTone(860, 0.09);
+  renderChickenRoad(r.lane, false);
+  document.getElementById("chkMultLbl").textContent = `${r.mult}x`;
+  if (r.cleared) {
+    STATE.chkActive = false;
+    updateBal(r.balance);
+    document.getElementById("chkControls").hidden = true;
+    document.getElementById("chkStartBtn").style.display = "block";
+    if (r.history) renderHistory(r.history);
+    toast(`👑 All 6 Lanes Cleared! +₹${r.won}!`);
+  } else {
+    document.getElementById("chkOutBtn").textContent = `💰 Cash ₹${r.currentWin}`;
+  }
+}
+
+async function cashoutChicken() {
+  if (!STATE.chkActive) return;
+  STATE.chkActive = false;
+  const r = await apiCall("chicken_cashout");
+  document.getElementById("chkControls").hidden = true;
+  document.getElementById("chkStartBtn").style.display = "block";
+  if (r.ok) {
+    playTone(950, 0.14);
+    updateBal(r.balance);
+    if (r.history) renderHistory(r.history);
+    toast(`🐔 Cashed out ₹${r.won} (${r.mult}x)!`);
+  }
+}
+
+// ============================================================================
+// GAME 4: COLOR WHEEL
+// ============================================================================
+function pickColor(c) {
+  STATE.clrPick = c;
+  playTone(500, 0.05);
+  ["RED", "BLACK", "GREEN"].forEach((x) => document.getElementById("pick" + x).classList.toggle("sel", x === c));
+}
+
+async function spinColor() {
+  const bet = parseFloat(document.getElementById("clrBet").value);
+  const btn = document.getElementById("clrSpinBtn");
+  btn.disabled = true;
+  const r = await apiCall("color_spin", { bet, pick: STATE.clrPick });
+  if (!r.ok) { btn.disabled = false; toast(r.error || "Error"); return; }
+
+  const targetAngles = { GREEN: 18, RED: 72, BLACK: 144 };
+  STATE.wheelAngle += 1440 + (360 - (STATE.wheelAngle % 360)) + (360 - targetAngles[r.landed]);
+  document.getElementById("colorWheel").style.transform = `rotate(${STATE.wheelAngle}deg)`;
+  playTone(620, 0.12);
+
+  setTimeout(() => {
+    btn.disabled = false;
+    updateBal(r.balance);
+    if (r.history) renderHistory(r.history);
+    if (r.won) { playTone(980, 0.18); toast(`🎉 Landed ${r.landed}! Won +₹${r.winAmt}!`); }
+    else { playTone(180, 0.2, "sawtooth"); toast(`🎡 Landed ${r.landed} — Try again!`); }
+  }, 2250);
+}
+
+// ============================================================================
+// GAME 5: MEGA 777 SLOTS
+// ============================================================================
+async function spinSlots() {
+  const bet = parseFloat(document.getElementById("slotBet").value);
+  const btn = document.getElementById("slotSpinBtn");
+  btn.disabled = true;
+  const syms = ["🍒", "🍋", "🔔", "💎", "7️⃣"];
+  const spinAnim = setInterval(() => {
+    for (let i = 0; i < 3; i++) document.getElementById("reel" + i).textContent = syms[Math.floor(Math.random() * 5)];
+  }, 75);
+
+  const r = await apiCall("slots_spin", { bet });
+  setTimeout(() => {
+    clearInterval(spinAnim);
+    btn.disabled = false;
+    if (!r.ok) { toast(r.error || "Error"); return; }
+    r.reels.forEach((s, i) => { document.getElementById("reel" + i).textContent = s; });
+    updateBal(r.balance);
+    if (r.history) renderHistory(r.history);
+    if (r.winAmt > 0) { playTone(1040, 0.2); toast(`🎰 JACKPOT! Won +₹${r.winAmt} (${r.mult}x)!`); }
+    else { playTone(170, 0.18, "sawtooth"); toast("🎰 No match this spin!"); }
+  }, 650);
+}
+
+// ============================================================================
+// BOOTSTRAP MINI APP
+// ============================================================================
+async function initApp() {
+  const r = await apiCall("init");
+  if (!r.ok || r.locked) {
+    document.getElementById("lockIco").textContent = "🔒";
+    document.getElementById("lockTitle").textContent = "Verification Required";
+    document.getElementById("lockDesc").textContent = r.error || "Open this Mini App from your verified Telegram Bot!";
+    return;
+  }
+
+  STATE.isOwner = Boolean(r.isOwner);
+  STATE.enabledGames = r.config.enabledGames;
+  STATE.minBet = r.config.minBet;
+  STATE.maxBet = r.config.maxBet;
+  STATE.winRatePct = r.config.winRatePct;
+
+  document.getElementById("brandTitle").textContent = r.brandTitle;
+  document.getElementById("uAvatar").textContent = (r.player.name || "P").charAt(0).toUpperCase();
+  document.getElementById("uMeta").textContent = `${r.player.name} • ID: ${r.player.id}`;
+  updateBal(r.player.balance);
+  applyGamesVisibility();
+  renderHistory(r.player.history);
+
+  const topBox = document.getElementById("topList");
+  topBox.innerHTML = (r.topPlayers || []).length
+    ? r.topPlayers.map((u, i) => `<div class="list-item"><b>#${i + 1} ${u.name}</b><span style="color:var(--green);font-weight:800;">₹${u.balance} (${u.wins}W)</span></div>`).join("")
+    : `<div class="list-item" style="color:var(--muted)">No ranked players yet.</div>`;
+
+  if (STATE.isOwner) {
+    document.getElementById("navAdmin").style.display = "flex";
+    document.getElementById("admTitle").value = r.brandTitle;
+    document.getElementById("admMinBet").value = STATE.minBet;
+    document.getElementById("admMaxBet").value = STATE.maxBet;
+    document.getElementById("admWinRate").value = STATE.winRatePct;
+  }
+
+  document.getElementById("bottomNav").style.display = "flex";
+  showTab("lobby");
+}
+
+initApp();
+</script>
+</body>
+</html>
