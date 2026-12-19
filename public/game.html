@@ -7,215 +7,377 @@
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <style>
     :root {
-      --bg: #070a14;
-      --card: #101629;
-      --card2: #161f38;
-      --border: #25335a;
+      --bg: #050811;
+      --bg2: #0a1020;
+      --card: rgba(16, 23, 44, 0.92);
+      --card2: #15203d;
+      --border: #253663;
       --cyan: #00f0ff;
+      --blue: #3b82f6;
       --green: #00ff88;
       --pink: #ff2a6d;
-      --gold: #ffb800;
-      --text: #f1f5ff;
-      --muted: #8a99bd;
+      --gold: #ffbe0b;
+      --purple: #9d4edd;
+      --text: #f3f7ff;
+      --muted: #8b9cc4;
     }
-    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
-    body { background: var(--bg); color: var(--text); min-height: 100vh; padding-bottom: 84px; overflow-x: hidden; }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+    }
+
+    body {
+      background:
+        radial-gradient(circle at 15% 10%, rgba(0, 240, 255, 0.10), transparent 36%),
+        radial-gradient(circle at 85% 20%, rgba(157, 78, 221, 0.14), transparent 40%),
+        var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      padding-bottom: 88px;
+      overflow-x: hidden;
+    }
+
+    #confettiCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 120;
+    }
+
+    .shake {
+      animation: screenShake 0.36s cubic-bezier(.36,.07,.19,.97) both;
+    }
+    @keyframes screenShake {
+      10%, 90% { transform: translate3d(-3px, 0, 0); }
+      20%, 80% { transform: translate3d(4px, 0, 0); }
+      30%, 50%, 70% { transform: translate3d(-6px, 0, 0); }
+      40%, 60% { transform: translate3d(6px, 0, 0); }
+    }
+
+    /* TOP BAR */
     .topbar {
-      position: sticky; top: 0; z-index: 40;
-      background: rgba(7, 10, 20, 0.92); backdrop-filter: blur(12px);
-      border-bottom: 1px solid var(--border); padding: 12px 14px;
+      position: sticky; top: 0; z-index: 50;
+      background: rgba(6, 10, 22, 0.90);
+      backdrop-filter: blur(14px);
+      border-bottom: 1px solid rgba(59, 130, 246, 0.25);
+      padding: 10px 14px;
       display: flex; align-items: center; justify-content: space-between; gap: 10px;
     }
-    .brand { display: flex; align-items: center; gap: 9px; }
+    .brand { display: flex; align-items: center; gap: 10px; }
     .avatar {
-      width: 36px; height: 36px; border-radius: 12px;
-      background: linear-gradient(135deg, var(--cyan), #7c3aed);
-      display: grid; place-items: center; font-weight: 800; color: #050811; font-size: 16px;
+      width: 38px; height: 38px; border-radius: 12px;
+      background: linear-gradient(135deg, var(--cyan), var(--purple));
+      display: grid; place-items: center; font-weight: 900; color: #040812; font-size: 16px;
+      box-shadow: 0 0 16px rgba(0, 240, 255, 0.35);
     }
-    .brand h1 { font-size: 14px; font-weight: 800; letter-spacing: 0.4px; color: #fff; }
+    .brand h1 { font-size: 14px; font-weight: 900; letter-spacing: 0.5px; color: #fff; }
     .brand small { font-size: 11px; color: var(--muted); display: block; }
-    .top-right { display: flex; align-items: center; gap: 8px; }
+    .top-right { display: flex; align-items: center; gap: 7px; }
     .bal-pill {
       background: linear-gradient(135deg, rgba(0, 255, 136, 0.16), rgba(0, 240, 255, 0.14));
-      border: 1px solid rgba(0, 255, 136, 0.45); border-radius: 999px;
-      padding: 6px 12px; font-weight: 800; font-size: 13px; color: var(--green);
-      box-shadow: 0 0 14px rgba(0, 255, 136, 0.18);
+      border: 1px solid rgba(0, 255, 136, 0.55);
+      border-radius: 999px; padding: 6px 13px;
+      font-weight: 900; font-size: 14px; color: var(--green);
+      box-shadow: 0 0 18px rgba(0, 255, 136, 0.22);
+      transition: transform 0.15s;
     }
+    .bal-pill.pop { transform: scale(1.12); }
     .icon-btn {
       background: var(--card2); border: 1px solid var(--border); color: var(--text);
-      width: 34px; height: 34px; border-radius: 10px; font-size: 15px; cursor: pointer;
+      width: 35px; height: 35px; border-radius: 10px; font-size: 15px; cursor: pointer;
     }
-    .wrap { max-width: 520px; margin: 0 auto; padding: 14px; }
-    .screen { display: none; animation: fadeIn 0.2s ease; }
+
+    .wrap { max-width: 520px; margin: 0 auto; padding: 13px; }
+    .screen { display: none; animation: fadeIn 0.22s ease; }
     .screen.active { display: block; }
-    @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
 
+    /* HERO BANNER */
     .hero {
-      background: linear-gradient(135deg, #131c3a 0%, #1c1038 100%);
-      border: 1px solid #304278; border-radius: 18px; padding: 16px; margin-bottom: 14px;
+      background: linear-gradient(135deg, #131f42 0%, #241145 60%, #10243d 100%);
+      border: 1px solid rgba(0, 240, 255, 0.35);
+      border-radius: 20px; padding: 17px 16px; margin-bottom: 14px;
       position: relative; overflow: hidden;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
     }
-    .hero h2 { font-size: 18px; font-weight: 900; margin-bottom: 4px; }
-    .hero p { font-size: 12px; color: var(--muted); }
+    .hero::after {
+      content: ""; position: absolute; top: -40px; right: -40px;
+      width: 140px; height: 140px; border-radius: 50%;
+      background: radial-gradient(circle, rgba(0, 240, 255, 0.28), transparent 70%);
+    }
+    .hero h2 { font-size: 19px; font-weight: 900; margin-bottom: 4px; letter-spacing: 0.3px; }
+    .hero p { font-size: 12px; color: #b7c7eb; }
+    .hero-badges { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 11px; }
     .hero-badge {
-      display: inline-block; margin-top: 10px; font-size: 11px; font-weight: 700;
-      padding: 4px 10px; border-radius: 999px; background: rgba(0, 240, 255, 0.14);
-      border: 1px solid rgba(0, 240, 255, 0.4); color: var(--cyan);
+      font-size: 11px; font-weight: 800; padding: 4px 10px; border-radius: 999px;
+      background: rgba(0, 255, 136, 0.14); border: 1px solid rgba(0, 255, 136, 0.45); color: var(--green);
+    }
+    .hero-badge.cyan {
+      background: rgba(0, 240, 255, 0.14); border-color: rgba(0, 240, 255, 0.45); color: var(--cyan);
     }
 
+    /* LOBBY GAME CARDS */
     .grid-games { display: grid; grid-template-columns: 1fr 1fr; gap: 11px; }
     .g-card {
-      background: var(--card); border: 1px solid var(--border); border-radius: 16px;
-      padding: 15px 12px; text-align: left; cursor: pointer; position: relative;
-      transition: transform 0.14s, border-color 0.14s;
+      background: linear-gradient(160deg, #131c36, #0c1224);
+      border: 1px solid var(--border); border-radius: 18px;
+      padding: 15px 13px; text-align: left; cursor: pointer; position: relative; overflow: hidden;
+      transition: transform 0.14s, border-color 0.18s, box-shadow 0.18s;
+      box-shadow: 0 6px 20px rgba(0,0,0,0.35);
     }
-    .g-card:active { transform: scale(0.97); }
-    .g-card.full { grid-column: span 2; display: flex; align-items: center; justify-content: space-between; }
-    .g-card.disabled { opacity: 0.42; filter: grayscale(0.7); pointer-events: none; }
-    .g-ico { font-size: 30px; margin-bottom: 6px; display: block; }
-    .g-card.full .g-ico { margin-bottom: 0; font-size: 36px; }
-    .g-title { font-weight: 800; font-size: 14px; color: #fff; }
-    .g-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+    .g-card:active { transform: scale(0.96); }
+    .g-card:hover { border-color: var(--cyan); }
+    .g-card.full {
+      grid-column: span 2; display: flex; align-items: center; justify-content: space-between;
+      background: linear-gradient(135deg, #1b113d 0%, #102447 100%);
+      border-color: rgba(0, 240, 255, 0.4);
+    }
+    .g-card.disabled { opacity: 0.4; filter: grayscale(0.8); pointer-events: none; }
+    .g-ico { font-size: 32px; margin-bottom: 8px; display: block; filter: drop-shadow(0 4px 10px rgba(0,240,255,0.3)); }
+    .g-card.full .g-ico { margin-bottom: 0; font-size: 42px; }
+    .g-title { font-weight: 900; font-size: 14px; color: #fff; }
+    .g-sub { font-size: 11px; color: var(--muted); margin-top: 3px; line-height: 1.3; }
     .g-tag {
-      position: absolute; top: 10px; right: 10px; font-size: 10px; font-weight: 800;
-      padding: 2px 7px; border-radius: 999px; background: rgba(0, 255, 136, 0.15); color: var(--green);
+      position: absolute; top: 10px; right: 10px; font-size: 9px; font-weight: 900; letter-spacing: 0.5px;
+      padding: 3px 8px; border-radius: 999px; background: rgba(0, 255, 136, 0.18);
+      border: 1px solid rgba(0, 255, 136, 0.45); color: var(--green);
     }
-    .g-tag.off { background: rgba(255, 42, 109, 0.2); color: var(--pink); }
+    .g-tag.hot { background: rgba(255, 190, 11, 0.2); border-color: rgba(255, 190, 11, 0.5); color: var(--gold); }
+    .g-tag.off { background: rgba(255, 42, 109, 0.22); border-color: rgba(255, 42, 109, 0.5); color: var(--pink); }
 
+    /* GAME PANELS & CONTROLS */
     .panel {
-      background: var(--card); border: 1px solid var(--border); border-radius: 18px;
-      padding: 14px; margin-bottom: 12px;
+      background: var(--card); border: 1px solid var(--border); border-radius: 20px;
+      padding: 14px; margin-bottom: 12px; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.4);
     }
-    .panel-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+    .panel-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 11px; }
     .back-btn {
       background: var(--card2); border: 1px solid var(--border); color: var(--text);
-      padding: 6px 12px; border-radius: 10px; font-size: 12px; font-weight: 700; cursor: pointer;
+      padding: 6px 12px; border-radius: 10px; font-size: 12px; font-weight: 800; cursor: pointer;
     }
-    .bet-row { display: flex; gap: 8px; margin-top: 10px; }
-    .bet-input {
-      flex: 1; background: #090e1c; border: 1px solid var(--border); border-radius: 12px;
-      color: #fff; padding: 10px 12px; font-size: 15px; font-weight: 800; outline: none;
+    .status-pill {
+      font-size: 11px; font-weight: 900; padding: 4px 10px; border-radius: 999px;
+      background: rgba(0, 240, 255, 0.12); border: 1px solid rgba(0, 240, 255, 0.35); color: var(--cyan);
     }
-    .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
-    .chip {
-      background: var(--card2); border: 1px solid var(--border); color: var(--text);
-      padding: 5px 10px; border-radius: 8px; font-size: 12px; font-weight: 700; cursor: pointer;
-    }
-    .btn {
-      width: 100%; border: none; border-radius: 12px; padding: 12px; font-size: 14px;
-      font-weight: 800; cursor: pointer; margin-top: 10px; letter-spacing: 0.3px;
-    }
-    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
-    .btn-cyan { background: linear-gradient(135deg, #00f0ff, #0095ff); color: #050a14; }
-    .btn-green { background: linear-gradient(135deg, #00ff88, #00c46a); color: #04120a; }
-    .btn-pink { background: linear-gradient(135deg, #ff2a6d, #d91b56); color: #fff; }
-    .btn-gold { background: linear-gradient(135deg, #ffcc00, #ff8800); color: #120b00; }
 
-    /* Aviator Canvas */
-    .avi-box {
-      position: relative; background: radial-gradient(circle at 30% 70%, #1c1240, #070b18 75%);
-      border: 1px solid var(--border); border-radius: 14px; height: 200px; overflow: hidden;
+    .history-bar {
+      display: flex; gap: 6px; overflow-x: auto; padding-bottom: 8px; margin-bottom: 6px;
+      scrollbar-width: none;
+    }
+    .history-bar::-webkit-scrollbar { display: none; }
+    .h-pill {
+      flex: 0 0 auto; font-size: 11px; font-weight: 800; padding: 3px 9px; border-radius: 999px;
+      background: #17213c; border: 1px solid #2b3e6e; color: #cbd5f5;
+    }
+    .h-pill.win { background: rgba(0, 255, 136, 0.15); border-color: rgba(0, 255, 136, 0.45); color: var(--green); }
+    .h-pill.mid { background: rgba(0, 240, 255, 0.15); border-color: rgba(0, 240, 255, 0.45); color: var(--cyan); }
+    .h-pill.low { background: rgba(255, 42, 109, 0.18); border-color: rgba(255, 42, 109, 0.45); color: var(--pink); }
+
+    .bet-box {
+      background: #080d1b; border: 1px solid var(--border); border-radius: 14px;
+      padding: 10px; margin-top: 11px;
+    }
+    .bet-row { display: flex; gap: 7px; align-items: center; }
+    .bet-input {
+      flex: 1; background: #10182e; border: 1px solid #2a3c6b; border-radius: 10px;
+      color: #fff; padding: 9px 12px; font-size: 16px; font-weight: 900; outline: none; min-width: 0;
+    }
+    .bet-input:focus { border-color: var(--cyan); }
+    .bet-mod {
+      background: var(--card2); border: 1px solid var(--border); color: var(--cyan);
+      padding: 9px 11px; border-radius: 10px; font-size: 12px; font-weight: 800; cursor: pointer;
+    }
+    .chips { display: flex; gap: 6px; margin-top: 8px; }
+    .chip {
+      flex: 1; background: #131c36; border: 1px solid #263761; color: #dbe6ff;
+      padding: 6px 4px; border-radius: 8px; font-size: 12px; font-weight: 800; cursor: pointer;
+    }
+    .chip:active { background: var(--cyan); color: #050a14; }
+
+    .btn {
+      width: 100%; border: none; border-radius: 13px; padding: 13px 14px; font-size: 15px;
+      font-weight: 900; cursor: pointer; margin-top: 10px; letter-spacing: 0.4px;
+      transition: transform 0.1s, filter 0.15s;
+    }
+    .btn:active { transform: scale(0.97); }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-cyan { background: linear-gradient(135deg, #00f0ff, #0088ff); color: #030914; box-shadow: 0 6px 20px rgba(0, 200, 255, 0.32); }
+    .btn-green { background: linear-gradient(135deg, #00ff88, #00c46a); color: #03150b; box-shadow: 0 6px 20px rgba(0, 255, 136, 0.35); }
+    .btn-pink { background: linear-gradient(135deg, #ff2a6d, #cc1450); color: #fff; box-shadow: 0 6px 18px rgba(255, 42, 109, 0.3); }
+    .btn-gold { background: linear-gradient(135deg, #ffd000, #ff7b00); color: #1a0d00; box-shadow: 0 6px 20px rgba(255, 180, 0, 0.35); }
+
+    /* ================= GAME 1: AVIATOR CANVAS ================= */
+    .avi-stage {
+      position: relative;
+      background: radial-gradient(circle at 20% 80%, #1b1042 0%, #070c1c 75%);
+      border: 1px solid #2e4075; border-radius: 16px; height: 220px; overflow: hidden;
+      box-shadow: inset 0 0 35px rgba(0, 0, 0, 0.7);
     }
     #aviCanvas { width: 100%; height: 100%; display: block; }
+    .avi-overlay {
+      position: absolute; inset: 0; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; pointer-events: none;
+    }
     .avi-mult {
-      position: absolute; inset: 0; display: grid; place-items: center;
-      font-size: 42px; font-weight: 900; text-shadow: 0 0 24px rgba(0, 240, 255, 0.7); pointer-events: none;
+      font-size: 46px; font-weight: 900; color: #fff;
+      text-shadow: 0 0 26px rgba(0, 240, 255, 0.85);
+      line-height: 1;
     }
-    .avi-mult.crashed { color: var(--pink); text-shadow: 0 0 24px rgba(255, 42, 109, 0.8); }
+    .avi-mult.crashed { color: var(--pink); text-shadow: 0 0 28px rgba(255, 42, 109, 0.9); }
+    .avi-sub { font-size: 12px; font-weight: 800; margin-top: 6px; color: var(--cyan); letter-spacing: 1px; }
 
-    /* Mines 5x5 Grid */
-    .mines-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 7px; margin: 10px 0; }
+    /* ================= GAME 2: MINES 5x5 3D NEON ================= */
+    .mines-stats {
+      display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 7px; margin-bottom: 10px;
+    }
+    .m-stat {
+      background: #0b1123; border: 1px solid var(--border); border-radius: 10px;
+      padding: 7px 6px; text-align: center;
+    }
+    .m-stat small { display: block; font-size: 10px; color: var(--muted); }
+    .m-stat b { font-size: 13px; color: #fff; }
+    .mines-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 7px; margin: 6px 0; perspective: 700px; }
     .m-tile {
-      aspect-ratio: 1; background: var(--card2); border: 1px solid #2b3c6b; border-radius: 11px;
-      font-size: 20px; display: grid; place-items: center; cursor: pointer; transition: transform 0.12s;
+      aspect-ratio: 1;
+      background: linear-gradient(145deg, #1b284d, #111a34);
+      border: 1px solid #2e437a; border-radius: 12px;
+      box-shadow: inset 0 2px 4px rgba(255,255,255,0.08), 0 4px 10px rgba(0,0,0,0.4);
+      font-size: 22px; display: grid; place-items: center; cursor: pointer;
+      transition: transform 0.22s ease, background 0.2s, border-color 0.2s;
     }
-    .m-tile:active { transform: scale(0.92); }
-    .m-tile.gem { background: rgba(0, 255, 136, 0.18); border-color: var(--green); box-shadow: 0 0 12px rgba(0, 255, 136, 0.25); }
-    .m-tile.bomb { background: rgba(255, 42, 109, 0.24); border-color: var(--pink); }
+    .m-tile:active { transform: scale(0.90); }
+    .m-tile.gem {
+      background: radial-gradient(circle, rgba(0, 255, 136, 0.35), rgba(0, 120, 70, 0.22));
+      border-color: var(--green);
+      box-shadow: 0 0 18px rgba(0, 255, 136, 0.35);
+      transform: rotateY(360deg);
+    }
+    .m-tile.bomb {
+      background: radial-gradient(circle, rgba(255, 42, 109, 0.45), rgba(120, 10, 40, 0.35));
+      border-color: var(--pink);
+      box-shadow: 0 0 18px rgba(255, 42, 109, 0.45);
+      animation: pulseBomb 0.45s ease;
+    }
+    .m-tile.dim { opacity: 0.45; }
+    @keyframes pulseBomb { 0%{transform:scale(1.18)} 100%{transform:scale(1)} }
 
-    /* Chicken Road */
-    .road-wrap { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin: 12px 0; }
-    .lane {
-      background: #141c33; border: 1px dashed #324470; border-radius: 10px;
-      padding: 12px 4px; text-align: center; font-size: 11px; font-weight: 800; color: var(--muted);
+    /* ================= GAME 3: CHICKEN ROAD REAL CANVAS ================= */
+    .chk-stage {
+      position: relative; border-radius: 16px; overflow: hidden;
+      border: 1px solid #2e4378; background: #0d1324;
+      box-shadow: inset 0 0 30px rgba(0,0,0,0.65);
     }
-    .lane .ico { font-size: 22px; display: block; margin-bottom: 4px; }
-    .lane.safe { background: rgba(0, 255, 136, 0.15); border-color: var(--green); color: var(--green); }
-    .lane.hit { background: rgba(255, 42, 109, 0.2); border-color: var(--pink); color: var(--pink); }
+    #chkCanvas { width: 100%; height: auto; display: block; }
+    .chk-hud {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-top: 8px; padding: 8px 12px; background: #0a1020;
+      border: 1px solid var(--border); border-radius: 12px; font-size: 12px; font-weight: 800;
+    }
 
-    /* Color Wheel */
-    .wheel-stage { display: grid; place-items: center; padding: 14px 0; position: relative; }
-    .pointer { font-size: 20px; margin-bottom: -8px; z-index: 5; }
-    .wheel {
-      width: 170px; height: 170px; border-radius: 50%; border: 4px solid #fff;
-      background: conic-gradient(
-        #00d474 0deg 36deg,
-        #ff2a55 36deg 108deg,
-        #1e2538 108deg 180deg,
-        #ff2a55 180deg 252deg,
-        #1e2538 252deg 324deg,
-        #ff2a55 324deg 360deg
-      );
-      transition: transform 2.2s cubic-bezier(0.15, 0.85, 0.2, 1);
-      box-shadow: 0 0 28px rgba(0, 240, 255, 0.25);
+    /* ================= GAME 4: COLOR ROULETTE CANVAS ================= */
+    .wheel-stage {
+      display: flex; flex-direction: column; align-items: center;
+      padding: 8px 0 4px; position: relative;
     }
+    #wheelCanvas { max-width: 240px; width: 240px; height: 240px; display: block; }
     .clr-picks { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-top: 10px; }
-    .clr-btn { padding: 10px 6px; border-radius: 10px; border: 2px solid transparent; font-weight: 800; font-size: 12px; cursor: pointer; color: #fff; }
-    .clr-btn.sel { border-color: #fff; box-shadow: 0 0 12px rgba(255,255,255,0.4); }
+    .clr-btn {
+      padding: 11px 6px; border-radius: 12px; border: 2px solid transparent;
+      font-weight: 900; font-size: 12px; cursor: pointer; color: #fff;
+      transition: transform 0.12s, box-shadow 0.15s;
+    }
+    .clr-btn:active { transform: scale(0.95); }
+    .clr-btn.sel { border-color: #fff; box-shadow: 0 0 16px rgba(255, 255, 255, 0.45); transform: translateY(-2px); }
 
-    /* Mega Slots */
-    .slots-box {
-      display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px;
-      background: #080c1a; border: 2px solid var(--gold); border-radius: 14px; padding: 18px 12px; margin: 12px 0;
+    /* ================= GAME 5: MEGA 777 SLOTS CABINET ================= */
+    .slot-cabinet {
+      background: linear-gradient(180deg, #251547 0%, #10162c 100%);
+      border: 2px solid var(--gold); border-radius: 18px; padding: 12px;
+      box-shadow: 0 0 28px rgba(255, 190, 11, 0.22), inset 0 0 24px rgba(0,0,0,0.7);
+      position: relative;
+    }
+    .marquee {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 10px; padding: 5px 10px; border-radius: 10px;
+      background: rgba(255, 190, 11, 0.12); border: 1px solid rgba(255, 190, 11, 0.35);
+      font-size: 11px; font-weight: 900; color: var(--gold);
+    }
+    .slots-window {
+      position: relative; display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px;
+      background: #060914; border-radius: 14px; padding: 12px 10px;
+      border: 1px solid #304275; overflow: hidden;
+    }
+    .payline {
+      position: absolute; left: 0; right: 0; top: 50%; height: 2px;
+      background: rgba(255, 42, 109, 0.45); pointer-events: none; z-index: 4;
+    }
+    .payline.hit {
+      height: 4px; background: var(--green);
+      box-shadow: 0 0 16px var(--green);
     }
     .reel {
-      background: var(--card2); border-radius: 12px; height: 78px;
-      display: grid; place-items: center; font-size: 40px; border: 1px solid var(--border);
+      background: linear-gradient(180deg, #0d1429 0%, #1b284d 50%, #0d1429 100%);
+      border-radius: 12px; height: 92px; overflow: hidden;
+      display: grid; place-items: center; font-size: 44px;
+      border: 1px solid #2c3f73; position: relative;
+    }
+    .reel.spinning { animation: reelBlur 0.11s linear infinite; filter: blur(1.4px); }
+    .reel.landed { animation: reelBounce 0.24s ease; }
+    @keyframes reelBlur { 0%{transform:translateY(-8px)} 50%{transform:translateY(8px)} 100%{transform:translateY(-8px)} }
+    @keyframes reelBounce { 0%{transform:scale(1.18)} 60%{transform:scale(0.94)} 100%{transform:scale(1)} }
+    .payout-strip {
+      display: flex; justify-content: space-between; margin-top: 9px;
+      font-size: 10px; font-weight: 800; color: #c7d5f5; opacity: 0.9;
     }
 
-    /* Admin Toggle Row */
+    /* ADMIN & LISTS */
     .toggle-row {
       display: flex; align-items: center; justify-content: space-between;
       padding: 11px 12px; background: var(--card2); border: 1px solid var(--border);
       border-radius: 12px; margin-bottom: 8px;
     }
-    .sw-btn {
-      padding: 6px 14px; border-radius: 999px; border: none; font-weight: 800; font-size: 12px; cursor: pointer;
-    }
+    .sw-btn { padding: 6px 14px; border-radius: 999px; border: none; font-weight: 900; font-size: 12px; cursor: pointer; }
     .sw-on { background: var(--green); color: #04140a; }
     .sw-off { background: var(--pink); color: #fff; }
-
     .list-item {
       display: flex; justify-content: space-between; align-items: center;
       padding: 10px 12px; background: var(--card2); border-radius: 10px;
       margin-bottom: 7px; font-size: 13px; border: 1px solid var(--border);
     }
 
-    /* Bottom Nav */
+    /* BOTTOM NAV */
     .nav {
-      position: fixed; bottom: 0; left: 0; right: 0; z-index: 50;
-      background: rgba(9, 13, 26, 0.96); backdrop-filter: blur(12px);
+      position: fixed; bottom: 0; left: 0; right: 0; z-index: 60;
+      background: rgba(7, 11, 24, 0.96); backdrop-filter: blur(14px);
       border-top: 1px solid var(--border); display: flex; justify-content: space-around; padding: 8px 6px;
     }
     .nav button {
-      background: none; border: none; color: var(--muted); font-size: 11px; font-weight: 700;
+      background: none; border: none; color: var(--muted); font-size: 11px; font-weight: 800;
       display: flex; flex-direction: column; align-items: center; gap: 3px; cursor: pointer; padding: 4px 12px;
     }
-    .nav button span { font-size: 18px; }
-    .nav button.active { color: var(--cyan); }
+    .nav button span { font-size: 19px; }
+    .nav button.active { color: var(--cyan); text-shadow: 0 0 12px rgba(0, 240, 255, 0.5); }
 
-    /* Toast & Lock Screen */
+    /* TOAST & LOCK */
     #toast {
       position: fixed; top: 68px; left: 50%; transform: translateX(-50%);
-      background: #182342; border: 1px solid var(--cyan); color: #fff;
-      padding: 9px 16px; border-radius: 999px; font-size: 12px; font-weight: 700;
-      z-index: 100; display: none; box-shadow: 0 8px 25px rgba(0, 0, 0, 0.6); text-align: center; max-width: 92%;
+      background: rgba(16, 26, 54, 0.96); border: 1px solid var(--cyan); color: #fff;
+      padding: 10px 18px; border-radius: 999px; font-size: 13px; font-weight: 800;
+      z-index: 150; display: none; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.7); text-align: center; max-width: 92%;
     }
     .lock-box { text-align: center; padding: 48px 18px; }
     .lock-box .big { font-size: 56px; margin-bottom: 12px; }
   </style>
 </head>
 <body>
+  <canvas id="confettiCanvas"></canvas>
   <div id="toast"></div>
 
   <div class="topbar">
@@ -227,57 +389,60 @@
       </div>
     </div>
     <div class="top-right">
-      <div class="bal-pill">₹<span id="uBal">0</span></div>
+      <div class="bal-pill" id="balPill">₹<span id="uBal">0</span></div>
       <button class="icon-btn" id="sndBtn" onclick="toggleSound()">🔊</button>
     </div>
   </div>
 
-  <div class="wrap">
-    <!-- LOCKED / LOADING SCREEN -->
+  <div class="wrap" id="appWrap">
+    <!-- LOCKED / LOADING -->
     <div id="scrLock" class="screen active">
       <div class="panel lock-box">
         <div class="big" id="lockIco">⚡</div>
         <h2 id="lockTitle">Loading Arcade...</h2>
-        <p id="lockDesc" style="color:var(--muted);font-size:13px;margin-top:8px;">Verifying Telegram session & wallet...</p>
+        <p id="lockDesc" style="color:var(--muted);font-size:13px;margin-top:8px;">Verifying Telegram device & ₹ wallet...</p>
       </div>
     </div>
 
-    <!-- LOBBY SCREEN -->
+    <!-- LOBBY -->
     <div id="scrLobby" class="screen">
       <div class="hero">
         <h2>🎮 24/7 Live Neon Arcade</h2>
-        <p>100% Server-Verified Games • Instant ₹ Payouts</p>
-        <div class="hero-badge" id="liveCountBadge">🟢 5 Games Online</div>
+        <p>Real-Time Canvas Graphics • Server-Verified Instant ₹ Payouts</p>
+        <div class="hero-badges">
+          <div class="hero-badge" id="liveCountBadge">🟢 5 / 5 Games Online</div>
+          <div class="hero-badge cyan">🛡️ Anti-Cheat Verified</div>
+        </div>
       </div>
 
       <div class="grid-games">
         <div class="g-card full" id="card_aviator" onclick="openGame('aviator')">
           <div>
             <div class="g-title">✈️ Aviator Rocket Crash</div>
-            <div class="g-sub">Live flight multiplier up to 18x — Cash Out fast!</div>
+            <div class="g-sub">Live parabolic flight graph up to 18x — Eject before crash!</div>
           </div>
           <span class="g-ico">🚀</span>
-          <span class="g-tag" id="tag_aviator">LIVE</span>
+          <span class="g-tag hot" id="tag_aviator">HOT</span>
+        </div>
+
+        <div class="g-card" id="card_chicken" onclick="openGame('chicken')">
+          <span class="g-tag hot" id="tag_chicken">REAL 60FPS</span>
+          <span class="g-ico">🐔</span>
+          <div class="g-title">Chicken Road</div>
+          <div class="g-sub">Dodge neon cars • 8.8x</div>
         </div>
 
         <div class="g-card" id="card_mines" onclick="openGame('mines')">
           <span class="g-tag" id="tag_mines">LIVE</span>
           <span class="g-ico">💣</span>
           <div class="g-title">Mines 5x5</div>
-          <div class="g-sub">Find 💎 & avoid bombs</div>
-        </div>
-
-        <div class="g-card" id="card_chicken" onclick="openGame('chicken')">
-          <span class="g-tag" id="tag_chicken">LIVE</span>
-          <span class="g-ico">🐔</span>
-          <div class="g-title">Chicken Road</div>
-          <div class="g-sub">6 lanes • up to 8.8x</div>
+          <div class="g-sub">3D flip • Find 💎 Gems</div>
         </div>
 
         <div class="g-card" id="card_color" onclick="openGame('color')">
           <span class="g-tag" id="tag_color">LIVE</span>
           <span class="g-ico">🎡</span>
-          <div class="g-title">Color Wheel</div>
+          <div class="g-title">Color Roulette</div>
           <div class="g-sub">Red/Black 1.9x • Green 8x</div>
         </div>
 
@@ -285,32 +450,46 @@
           <span class="g-tag" id="tag_slots">LIVE</span>
           <span class="g-ico">🎰</span>
           <div class="g-title">Mega 777 Slots</div>
-          <div class="g-sub">Jackpot up to 10x!</div>
+          <div class="g-sub">3-Reel Jackpot • 10x</div>
         </div>
       </div>
     </div>
 
-    <!-- GAME 1: AVIATOR -->
+    <!-- GAME 1: AVIATOR CRASH -->
     <div id="scrAviator" class="screen">
       <div class="panel">
         <div class="panel-head">
           <button class="back-btn" onclick="showTab('lobby')">← Lobby</button>
           <b>✈️ AVIATOR CRASH</b>
-          <span style="font-size:12px;color:var(--cyan)" id="aviStatus">READY</span>
+          <span class="status-pill" id="aviStatus">READY</span>
         </div>
-        <div class="avi-box">
-          <canvas id="aviCanvas" width="460" height="200"></canvas>
-          <div class="avi-mult" id="aviMult">1.00x</div>
+        <div class="history-bar" id="aviHistBar">
+          <span class="h-pill mid">2.14x</span>
+          <span class="h-pill low">1.18x</span>
+          <span class="h-pill win">6.40x</span>
+          <span class="h-pill mid">1.92x</span>
         </div>
-        <div class="bet-row">
-          <input type="number" id="aviBet" class="bet-input" value="10" placeholder="Bet ₹" />
+        <div class="avi-stage">
+          <canvas id="aviCanvas" width="480" height="220"></canvas>
+          <div class="avi-overlay">
+            <div class="avi-mult" id="aviMult">1.00x</div>
+            <div class="avi-sub" id="aviSub">PLACE BET TO LAUNCH</div>
+          </div>
         </div>
-        <div class="chips">
-          <button class="chip" onclick="setBet('aviBet',5)">₹5</button>
-          <button class="chip" onclick="setBet('aviBet',10)">₹10</button>
-          <button class="chip" onclick="setBet('aviBet',20)">₹20</button>
-          <button class="chip" onclick="setBet('aviBet',50)">₹50</button>
-          <button class="chip" onclick="setBet('aviBet',100)">₹100</button>
+        <div class="bet-box">
+          <div class="bet-row">
+            <input type="number" id="aviBet" class="bet-input" value="10" />
+            <button class="bet-mod" onclick="modBet('aviBet', 0.5)">½</button>
+            <button class="bet-mod" onclick="modBet('aviBet', 2)">2x</button>
+            <button class="bet-mod" onclick="modBet('aviBet', 'max')">MAX</button>
+          </div>
+          <div class="chips">
+            <button class="chip" onclick="setBet('aviBet',5)">₹5</button>
+            <button class="chip" onclick="setBet('aviBet',10)">₹10</button>
+            <button class="chip" onclick="setBet('aviBet',20)">₹20</button>
+            <button class="chip" onclick="setBet('aviBet',50)">₹50</button>
+            <button class="chip" onclick="setBet('aviBet',100)">₹100</button>
+          </div>
         </div>
         <button class="btn btn-cyan" id="aviStartBtn" onclick="startAviator()">🚀 LAUNCH FLIGHT</button>
         <button class="btn btn-green" id="aviOutBtn" onclick="cashoutAviator()" style="display:none;">💰 CASH OUT</button>
@@ -323,99 +502,159 @@
         <div class="panel-head">
           <button class="back-btn" onclick="showTab('lobby')">← Lobby</button>
           <b>💣 MINES 5x5</b>
-          <span style="font-size:12px;color:var(--green)" id="minesMultLbl">1.00x</span>
+          <span class="status-pill" id="minesMultLbl">READY</span>
+        </div>
+        <div class="mines-stats">
+          <div class="m-stat"><small>SAFE LEFT</small><b id="minesLeft">22 💎</b></div>
+          <div class="m-stat"><small>CURRENT</small><b id="minesCurWin" style="color:var(--green)">₹0</b></div>
+          <div class="m-stat"><small>NEXT TILE</small><b id="minesNextM" style="color:var(--cyan)">1.10x</b></div>
         </div>
         <div class="mines-grid" id="minesGrid"></div>
-        <div class="bet-row">
-          <input type="number" id="minesBet" class="bet-input" value="10" placeholder="Bet ₹" />
-          <select id="minesBombs" class="bet-input" style="max-width:125px;">
-            <option value="3">3 Bombs</option>
-            <option value="5">5 Bombs</option>
-            <option value="10">10 Bombs</option>
-          </select>
+        <div class="bet-box">
+          <div class="bet-row">
+            <input type="number" id="minesBet" class="bet-input" value="10" />
+            <select id="minesBombs" class="bet-input" style="max-width:128px;font-size:13px;" onchange="updateMinesPreview()">
+              <option value="3">💣 3 Bombs</option>
+              <option value="5">💣 5 Bombs</option>
+              <option value="10">💣 10 Bombs</option>
+            </select>
+          </div>
+          <div class="chips">
+            <button class="chip" onclick="setBet('minesBet',5)">₹5</button>
+            <button class="chip" onclick="setBet('minesBet',10)">₹10</button>
+            <button class="chip" onclick="setBet('minesBet',25)">₹25</button>
+            <button class="chip" onclick="setBet('minesBet',50)">₹50</button>
+            <button class="chip" onclick="setBet('minesBet',100)">₹100</button>
+          </div>
         </div>
         <button class="btn btn-cyan" id="minesStartBtn" onclick="startMines()">💣 START MINES</button>
         <button class="btn btn-green" id="minesOutBtn" onclick="cashoutMines()" style="display:none;">💰 CASH OUT</button>
       </div>
     </div>
 
-    <!-- GAME 3: CHICKEN ROAD -->
+    <!-- GAME 3: CHICKEN ROAD (REAL 60FPS CANVAS HIGHWAY) -->
     <div id="scrChicken" class="screen">
       <div class="panel">
         <div class="panel-head">
           <button class="back-btn" onclick="showTab('lobby')">← Lobby</button>
           <b>🐔 CHICKEN ROAD</b>
-          <span style="font-size:12px;color:var(--gold)" id="chkMultLbl">1.00x</span>
+          <span class="status-pill" id="chkMultLbl">1.00x</span>
         </div>
-        <div class="road-wrap" id="chkRoad"></div>
-        <div class="bet-row">
-          <input type="number" id="chkBet" class="bet-input" value="10" placeholder="Bet ₹" />
+        <div class="chk-stage">
+          <canvas id="chkCanvas" width="480" height="270"></canvas>
         </div>
-        <div class="chips">
-          <button class="chip" onclick="setBet('chkBet',5)">₹5</button>
-          <button class="chip" onclick="setBet('chkBet',20)">₹20</button>
-          <button class="chip" onclick="setBet('chkBet',50)">₹50</button>
-          <button class="chip" onclick="setBet('chkBet',100)">₹100</button>
+        <div class="chk-hud">
+          <span>🛣️ Lane: <b id="chkLaneTxt" style="color:var(--cyan)">START</b></span>
+          <span>💰 Payout: <b id="chkWinTxt" style="color:var(--green)">₹0</b></span>
+          <span>🔥 Next: <b id="chkNextTxt" style="color:var(--gold)">1.28x</b></span>
         </div>
-        <button class="btn btn-cyan" id="chkStartBtn" onclick="startChicken()">🐔 START CROSSING</button>
+        <div class="bet-box">
+          <div class="bet-row">
+            <input type="number" id="chkBet" class="bet-input" value="10" />
+            <button class="bet-mod" onclick="modBet('chkBet', 0.5)">½</button>
+            <button class="bet-mod" onclick="modBet('chkBet', 2)">2x</button>
+          </div>
+          <div class="chips">
+            <button class="chip" onclick="setBet('chkBet',5)">₹5</button>
+            <button class="chip" onclick="setBet('chkBet',10)">₹10</button>
+            <button class="chip" onclick="setBet('chkBet',20)">₹20</button>
+            <button class="chip" onclick="setBet('chkBet',50)">₹50</button>
+            <button class="chip" onclick="setBet('chkBet',100)">₹100</button>
+          </div>
+        </div>
+        <button class="btn btn-cyan" id="chkStartBtn" onclick="startChicken()">🐔 PLAY CHICKEN ROAD</button>
         <div style="display:flex;gap:8px;margin-top:10px;" id="chkControls" hidden>
-          <button class="btn btn-gold" style="margin:0" onclick="stepChicken()">➡️ JUMP NEXT</button>
-          <button class="btn btn-green" style="margin:0" id="chkOutBtn" onclick="cashoutChicken()">💰 CASH OUT</button>
+          <button class="btn btn-gold" id="chkJumpBtn" style="margin:0;flex:1.2" onclick="stepChicken()">🐔 JUMP LANE</button>
+          <button class="btn btn-green" id="chkOutBtn" style="margin:0;flex:1" onclick="cashoutChicken()">💰 CASH OUT</button>
         </div>
       </div>
     </div>
 
-    <!-- GAME 4: COLOR WHEEL -->
+    <!-- GAME 4: COLOR ROULETTE WHEEL -->
     <div id="scrColor" class="screen">
       <div class="panel">
         <div class="panel-head">
           <button class="back-btn" onclick="showTab('lobby')">← Lobby</button>
-          <b>🎡 COLOR WHEEL</b>
-          <span style="font-size:12px;color:var(--cyan)">8x GREEN</span>
+          <b>🎡 COLOR ROULETTE</b>
+          <span class="status-pill" id="clrResLbl">8x GREEN</span>
+        </div>
+        <div class="history-bar" id="clrHistBar">
+          <span class="h-pill low">🔴 RED</span>
+          <span class="h-pill">⚫ BLACK</span>
+          <span class="h-pill win">🟢 GREEN</span>
+          <span class="h-pill low">🔴 RED</span>
         </div>
         <div class="wheel-stage">
-          <div class="pointer">🔻</div>
-          <div class="wheel" id="colorWheel"></div>
+          <canvas id="wheelCanvas" width="320" height="320"></canvas>
         </div>
         <div class="clr-picks">
-          <button class="clr-btn sel" id="pickRED" style="background:#d92048" onclick="pickColor('RED')">🔴 RED 1.9x</button>
-          <button class="clr-btn" id="pickBLACK" style="background:#232b42" onclick="pickColor('BLACK')">⚫ BLACK 1.9x</button>
-          <button class="clr-btn" id="pickGREEN" style="background:#009e55" onclick="pickColor('GREEN')">🟢 GREEN 8x</button>
+          <button class="clr-btn sel" id="pickRED" style="background:linear-gradient(135deg,#ff2a55,#b81234)" onclick="pickColor('RED')">🔴 RED<br><small>1.9x</small></button>
+          <button class="clr-btn" id="pickBLACK" style="background:linear-gradient(135deg,#25304d,#121829)" onclick="pickColor('BLACK')">⚫ BLACK<br><small>1.9x</small></button>
+          <button class="clr-btn" id="pickGREEN" style="background:linear-gradient(135deg,#00e07a,#008f4c)" onclick="pickColor('GREEN')">🟢 GREEN<br><small>8.0x</small></button>
         </div>
-        <div class="bet-row">
-          <input type="number" id="clrBet" class="bet-input" value="10" placeholder="Bet ₹" />
+        <div class="bet-box">
+          <div class="bet-row">
+            <input type="number" id="clrBet" class="bet-input" value="10" />
+            <button class="bet-mod" onclick="modBet('clrBet', 0.5)">½</button>
+            <button class="bet-mod" onclick="modBet('clrBet', 2)">2x</button>
+          </div>
+          <div class="chips">
+            <button class="chip" onclick="setBet('clrBet',5)">₹5</button>
+            <button class="chip" onclick="setBet('clrBet',10)">₹10</button>
+            <button class="chip" onclick="setBet('clrBet',25)">₹25</button>
+            <button class="chip" onclick="setBet('clrBet',50)">₹50</button>
+            <button class="chip" onclick="setBet('clrBet',100)">₹100</button>
+          </div>
         </div>
-        <button class="btn btn-cyan" id="clrSpinBtn" onclick="spinColor()">🎡 SPIN WHEEL</button>
+        <button class="btn btn-cyan" id="clrSpinBtn" onclick="spinColor()">🎡 SPIN ROULETTE</button>
       </div>
     </div>
 
-    <!-- GAME 5: MEGA SLOTS -->
+    <!-- GAME 5: MEGA 777 SLOTS -->
     <div id="scrSlots" class="screen">
       <div class="panel">
         <div class="panel-head">
           <button class="back-btn" onclick="showTab('lobby')">← Lobby</button>
           <b>🎰 MEGA 777 SLOTS</b>
-          <span style="font-size:12px;color:var(--gold)">10x JACKPOT</span>
+          <span class="status-pill" style="color:var(--gold);border-color:rgba(255,190,11,0.5)">10x JACKPOT</span>
         </div>
-        <div class="slots-box">
-          <div class="reel" id="reel0">7️⃣</div>
-          <div class="reel" id="reel1">💎</div>
-          <div class="reel" id="reel2">7️⃣</div>
+        <div class="slot-cabinet">
+          <div class="marquee">
+            <span>✨ MEGA JACKPOT MACHINE ✨</span>
+            <span id="slotMarqueeRes">READY</span>
+          </div>
+          <div class="slots-window">
+            <div class="payline" id="slotPayline"></div>
+            <div class="reel" id="reel0">7️⃣</div>
+            <div class="reel" id="reel1">💎</div>
+            <div class="reel" id="reel2">7️⃣</div>
+          </div>
+          <div class="payout-strip">
+            <span>7️⃣7️⃣7️⃣ = 10x</span>
+            <span>💎💎💎 = 5x</span>
+            <span>🔔/🍋/🍒 x3 = 2.5x</span>
+            <span>Pair = 1.4x</span>
+          </div>
         </div>
-        <div class="bet-row">
-          <input type="number" id="slotBet" class="bet-input" value="10" placeholder="Bet ₹" />
+        <div class="bet-box">
+          <div class="bet-row">
+            <input type="number" id="slotBet" class="bet-input" value="10" />
+            <button class="bet-mod" onclick="modBet('slotBet', 0.5)">½</button>
+            <button class="bet-mod" onclick="modBet('slotBet', 2)">2x</button>
+          </div>
+          <div class="chips">
+            <button class="chip" onclick="setBet('slotBet',5)">₹5</button>
+            <button class="chip" onclick="setBet('slotBet',10)">₹10</button>
+            <button class="chip" onclick="setBet('slotBet',25)">₹25</button>
+            <button class="chip" onclick="setBet('slotBet',50)">₹50</button>
+            <button class="chip" onclick="setBet('slotBet',100)">₹100</button>
+          </div>
         </div>
-        <div class="chips">
-          <button class="chip" onclick="setBet('slotBet',5)">₹5</button>
-          <button class="chip" onclick="setBet('slotBet',20)">₹20</button>
-          <button class="chip" onclick="setBet('slotBet',50)">₹50</button>
-          <button class="chip" onclick="setBet('slotBet',100)">₹100</button>
-        </div>
-        <button class="btn btn-gold" id="slotSpinBtn" onclick="spinSlots()">🎰 SPIN REELS</button>
+        <button class="btn btn-gold" id="slotSpinBtn" onclick="spinSlots()">🎰 PULL LEVER & SPIN</button>
       </div>
     </div>
 
-    <!-- LEADERBOARD SCREEN -->
+    <!-- LEADERBOARD -->
     <div id="scrTop" class="screen">
       <div class="panel">
         <h3 style="margin-bottom:10px;">🏆 Top 10 Richest Players</h3>
@@ -423,24 +662,24 @@
       </div>
     </div>
 
-    <!-- HISTORY SCREEN -->
+    <!-- HISTORY -->
     <div id="scrHist" class="screen">
       <div class="panel">
-        <h3 style="margin-bottom:10px;">📜 Recent Wallet & Game Activity</h3>
+        <h3 style="margin-bottom:10px;">📜 Recent Wallet & Game History</h3>
         <div id="histList"></div>
       </div>
     </div>
 
-    <!-- OWNER ADMIN PANEL INSIDE MINI APP (LIVE GAME ON/OFF!) -->
+    <!-- OWNER ADMIN PANEL -->
     <div id="scrAdmin" class="screen">
       <div class="panel">
-        <h3 style="margin-bottom:10px;">👑 Mini App Games ON / OFF</h3>
+        <h3 style="margin-bottom:8px;">👑 Mini App Games ON / OFF</h3>
         <p style="font-size:12px;color:var(--muted);margin-bottom:12px;">Changes sync live with your Telegram Bot Admin Panel!</p>
         <div id="adminGameToggles"></div>
       </div>
       <div class="panel">
         <h3 style="margin-bottom:10px;">⚙️ Arcade Settings</h3>
-        <label style="font-size:12px;color:var(--muted);">Arcade Title</label>
+        <label style="font-size:12px;color:var(--muted);">Arcade Brand Title</label>
         <input type="text" id="admTitle" class="bet-input" style="width:100%;margin:4px 0 10px;" />
         <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;">
           <div>
@@ -461,7 +700,7 @@
     </div>
   </div>
 
-  <!-- BOTTOM NAVIGATION -->
+  <!-- BOTTOM NAV -->
   <div class="nav" id="bottomNav" style="display:none;">
     <button id="navLobby" class="active" onclick="showTab('lobby')"><span>🎮</span>Games</button>
     <button id="navTop" onclick="showTab('top')"><span>🏆</span>Top</button>
@@ -482,39 +721,121 @@ const USER_NAME = (tg && tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initD
   ? tg.initDataUnsafe.user.first_name
   : "Player";
 
-let STATE = {
+const STATE = {
   isOwner: false,
   balance: 0,
   enabledGames: { aviator: true, mines: true, chicken: true, color: true, slots: true },
   minBet: 5, maxBet: 5000, winRatePct: 45,
   soundOn: true,
-  aviActive: false, aviStartedAt: 0, aviRaf: null, aviNextCheck: 1.35,
-  minesActive: false,
-  chkActive: false, chkLane: 0,
-  clrPick: "RED", wheelAngle: 0
+  activeScreen: "scrLock",
+
+  // Aviator
+  aviActive: false, aviStartedAt: 0, aviRaf: null, aviNextCheck: 1.35, aviChecking: false, aviBet: 10, aviStars: [], aviParticles: [],
+  // Mines
+  minesActive: false, minesBusy: false, minesBombs: 3, minesOpened: 0, minesBet: 10,
+  // Chicken Road (Real 60FPS Canvas)
+  chkActive: false, chkBusy: false, chkBet: 10, chkLane: 0, chkTargetLane: 0, chkVisualX: 0, chkJumpT: 0,
+  chkHit: false, chkRaf: null, chkCars: [], chkExplode: [], chkKillerCar: null,
+  // Color Wheel (Precision Canvas)
+  clrPick: "RED", wheelRot: 0, wheelSpinning: false, wheelLedTick: 0,
+  // Slots
+  slotSpinning: false
 };
 
-// Synthesized Web Audio SFX (0 external files!)
+// ============================================================================
+// SOUND EFFECTS (WEB AUDIO SYNTH) + TELEGRAM HAPTICS + CONFETTI BURST
+// ============================================================================
 const AudioCtx = window.AudioContext || window.webkitAudioContext;
 let actx = null;
-function playTone(freq, dur = 0.09, type = "sine") {
+
+function haptic(type = "light") {
+  try {
+    if (!tg || !tg.HapticFeedback) return;
+    if (type === "win") tg.HapticFeedback.notificationOccurred("success");
+    else if (type === "boom") tg.HapticFeedback.notificationOccurred("error");
+    else tg.HapticFeedback.impactOccurred(type);
+  } catch (e) {}
+}
+
+function playTone(freq, dur = 0.08, type = "sine", vol = 0.08) {
   if (!STATE.soundOn || !AudioCtx) return;
   try {
     if (!actx) actx = new AudioCtx();
+    if (actx.state === "suspended") actx.resume();
     const osc = actx.createOscillator();
     const gain = actx.createGain();
     osc.type = type; osc.frequency.value = freq;
-    gain.gain.setValueAtTime(0.08, actx.currentTime);
+    gain.gain.setValueAtTime(vol, actx.currentTime);
     gain.gain.exponentialRampToValueAtTime(0.001, actx.currentTime + dur);
     osc.connect(gain); gain.connect(actx.destination);
     osc.start(); osc.stop(actx.currentTime + dur);
   } catch (e) {}
 }
+
+function playWinFanfare() {
+  haptic("win");
+  [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => playTone(f, 0.14, "triangle", 0.09), i * 70));
+  launchConfetti();
+}
+
+function playBoomSfx() {
+  haptic("boom");
+  playTone(130, 0.28, "sawtooth", 0.12);
+  setTimeout(() => playTone(75, 0.25, "square", 0.1), 70);
+  const w = document.getElementById("appWrap");
+  w.classList.remove("shake");
+  void w.offsetWidth;
+  w.classList.add("shake");
+}
+
 function toggleSound() {
   STATE.soundOn = !STATE.soundOn;
   document.getElementById("sndBtn").textContent = STATE.soundOn ? "🔊" : "🔇";
 }
 
+// Confetti overlay
+let confettiPieces = [];
+let confettiRaf = null;
+function launchConfetti() {
+  const cv = document.getElementById("confettiCanvas");
+  cv.width = window.innerWidth; cv.height = window.innerHeight;
+  const colors = ["#00f0ff", "#00ff88", "#ffbe0b", "#ff2a6d", "#9d4edd"];
+  for (let i = 0; i < 65; i++) {
+    confettiPieces.push({
+      x: cv.width * 0.5 + (Math.random() - 0.5) * 140,
+      y: cv.height * 0.35,
+      vx: (Math.random() - 0.5) * 10,
+      vy: -Math.random() * 10 - 3,
+      size: 5 + Math.random() * 5,
+      rot: Math.random() * 6,
+      vrot: (Math.random() - 0.5) * 0.3,
+      color: colors[Math.floor(Math.random() * colors.length)],
+      life: 1
+    });
+  }
+  if (!confettiRaf) runConfetti();
+}
+function runConfetti() {
+  const cv = document.getElementById("confettiCanvas");
+  const ctx = cv.getContext("2d");
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  confettiPieces = confettiPieces.filter((c) => c.life > 0.02);
+  for (const c of confettiPieces) {
+    c.x += c.vx; c.y += c.vy; c.vy += 0.28; c.rot += c.vrot; c.life -= 0.016;
+    ctx.save();
+    ctx.globalAlpha = c.life;
+    ctx.translate(c.x, c.y); ctx.rotate(c.rot);
+    ctx.fillStyle = c.color;
+    ctx.fillRect(-c.size / 2, -c.size / 2, c.size, c.size * 0.6);
+    ctx.restore();
+  }
+  if (confettiPieces.length > 0) confettiRaf = requestAnimationFrame(runConfetti);
+  else { confettiRaf = null; ctx.clearRect(0, 0, cv.width, cv.height); }
+}
+
+// ============================================================================
+// CORE UI & API HELPERS
+// ============================================================================
 function toast(msg) {
   const el = document.getElementById("toast");
   el.textContent = msg; el.style.display = "block";
@@ -524,26 +845,46 @@ function toast(msg) {
 
 function setBet(id, val) {
   playTone(520, 0.05);
+  haptic("light");
   document.getElementById(id).value = val;
+}
+
+function modBet(id, mode) {
+  playTone(540, 0.05);
+  const el = document.getElementById(id);
+  let cur = parseFloat(el.value) || STATE.minBet;
+  if (mode === "max") cur = Math.min(STATE.maxBet, Math.floor(STATE.balance));
+  else cur = Math.round(cur * mode);
+  el.value = Math.max(STATE.minBet, Math.min(STATE.maxBet, cur));
 }
 
 function updateBal(val) {
   STATE.balance = Number(val || 0);
   document.getElementById("uBal").textContent = Number.isInteger(STATE.balance) ? STATE.balance : STATE.balance.toFixed(2);
+  const pill = document.getElementById("balPill");
+  pill.classList.add("pop");
+  setTimeout(() => pill.classList.remove("pop"), 180);
 }
 
 async function apiCall(action, extra = {}) {
-  const res = await fetch("/api/game_api", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ botId: BOT_ID, uid: UID, userName: USER_NAME, action, ...extra })
-  });
-  return await res.json();
+  try {
+    const res = await fetch("/api/game_api", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ botId: BOT_ID, uid: UID, userName: USER_NAME, action, ...extra })
+    });
+    return await res.json();
+  } catch (e) {
+    return { ok: false, error: "Network error — please retry!" };
+  }
 }
 
 function showScreen(id) {
+  STATE.activeScreen = id;
   document.querySelectorAll(".screen").forEach((s) => s.classList.remove("active"));
   document.getElementById(id).classList.add("active");
+  if (id === "scrChicken") startChickenCanvasLoop();
+  else stopChickenCanvasLoop();
 }
 
 function showTab(tab) {
@@ -564,18 +905,22 @@ function applyGamesVisibility() {
     const card = document.getElementById("card_" + k);
     const tag = document.getElementById("tag_" + k);
     if (card) card.classList.toggle("disabled", !on);
-    if (tag) { tag.textContent = on ? "LIVE" : "OFF"; tag.classList.toggle("off", !on); }
+    if (tag) {
+      tag.textContent = on ? (k === "chicken" ? "60FPS" : k === "aviator" ? "HOT" : "LIVE") : "OFF";
+      tag.classList.toggle("off", !on);
+    }
   });
   document.getElementById("liveCountBadge").textContent = `🟢 ${online} / 5 Games Online`;
 }
 
 function openGame(gKey) {
-  if (!STATE.enabledGames[gKey]) { toast("🔴 This game is currently OFF!"); return; }
+  if (!STATE.enabledGames[gKey]) { toast("🔴 This game is turned OFF by Admin!"); return; }
   playTone(620, 0.06);
-  if (gKey === "aviator") { showScreen("scrAviator"); drawAviCanvas(1.0, false); }
-  if (gKey === "mines") { showScreen("scrMines"); buildMinesGrid(); }
-  if (gKey === "chicken") { showScreen("scrChicken"); renderChickenRoad(0, false); }
-  if (gKey === "color") { showScreen("scrColor"); }
+  haptic("medium");
+  if (gKey === "aviator") { showScreen("scrAviator"); initAviStars(); drawAviCanvas(1.0, false); }
+  if (gKey === "mines") { showScreen("scrMines"); buildMinesGrid(); updateMinesPreview(); }
+  if (gKey === "chicken") { showScreen("scrChicken"); initChickenTraffic(); }
+  if (gKey === "color") { showScreen("scrColor"); drawRouletteWheel(); }
   if (gKey === "slots") { showScreen("scrSlots"); }
 }
 
@@ -586,9 +931,8 @@ function renderHistory(arr) {
 }
 
 function renderAdminToggles() {
-  const names = { aviator: "✈️ Aviator Crash", mines: "💣 Mines 5x5", chicken: "🐔 Chicken Road", color: "🎡 Color Wheel", slots: "🎰 Mega 777 Slots" };
-  const box = document.getElementById("adminGameToggles");
-  box.innerHTML = Object.keys(names).map((k) => {
+  const names = { aviator: "✈️ Aviator Crash", mines: "💣 Mines 5x5", chicken: "🐔 Chicken Road", color: "🎡 Color Roulette", slots: "🎰 Mega 777 Slots" };
+  document.getElementById("adminGameToggles").innerHTML = Object.keys(names).map((k) => {
     const on = Boolean(STATE.enabledGames[k]);
     return `<div class="toggle-row"><b>${names[k]}</b><button class="sw-btn ${on ? "sw-on" : "sw-off"}" onclick="toggleGameAdmin('${k}')">${on ? "ON 🟢" : "OFF 🔴"}</button></div>`;
   }).join("");
@@ -597,12 +941,8 @@ function renderAdminToggles() {
 async function toggleGameAdmin(gKey) {
   playTone(540, 0.05);
   const r = await apiCall("admin_toggle_game", { game: gKey });
-  if (r.ok) {
-    STATE.enabledGames = r.enabledGames;
-    applyGamesVisibility();
-    renderAdminToggles();
-    toast("✅ Game status updated live!");
-  } else toast(r.error || "Failed");
+  if (r.ok) { STATE.enabledGames = r.enabledGames; applyGamesVisibility(); renderAdminToggles(); toast("✅ Synced live with Bot!"); }
+  else toast(r.error || "Failed");
 }
 
 async function saveAdminSettings() {
@@ -620,25 +960,101 @@ async function saveAdminSettings() {
 }
 
 // ============================================================================
-// GAME 1: AVIATOR CANVAS ENGINE
+// GAME 1: REAL AVIATOR CANVAS (RADAR GRID + NEON CURVE + EXHAUST PARTICLES)
 // ============================================================================
+function initAviStars() {
+  if (STATE.aviStars.length) return;
+  for (let i = 0; i < 38; i++) {
+    STATE.aviStars.push({ x: Math.random() * 480, y: Math.random() * 220, s: 1 + Math.random() * 2, v: 0.4 + Math.random() * 1.4 });
+  }
+}
+
 function drawAviCanvas(mult, crashed) {
   const cv = document.getElementById("aviCanvas");
   const ctx = cv.getContext("2d");
-  ctx.clearRect(0, 0, cv.width, cv.height);
-  const prog = Math.min(1, (mult - 1) / 5);
-  const endX = 35 + prog * (cv.width - 80);
-  const endY = cv.height - 25 - Math.pow(prog, 0.85) * (cv.height - 55);
+  const W = cv.width, H = cv.height;
+  ctx.clearRect(0, 0, W, H);
 
+  // Subtle radar grid
+  ctx.strokeStyle = "rgba(0, 240, 255, 0.08)";
+  ctx.lineWidth = 1;
+  for (let x = 0; x < W; x += 48) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
+  for (let y = 0; y < H; y += 44) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+
+  // Moving stars
+  ctx.fillStyle = "rgba(255,255,255,0.55)";
+  for (const st of STATE.aviStars) {
+    if (STATE.aviActive) { st.x -= st.v * 2; if (st.x < 0) st.x = W; }
+    ctx.fillRect(st.x, st.y, st.s, st.s);
+  }
+
+  const prog = Math.min(1, (mult - 1) / 4.5);
+  const startX = 24, startY = H - 20;
+  const endX = 44 + prog * (W - 95);
+  const endY = H - 24 - Math.pow(prog, 0.82) * (H - 64);
+
+  // Glowing Area Fill under flight curve
+  const grad = ctx.createLinearGradient(0, endY, 0, H);
+  if (crashed) {
+    grad.addColorStop(0, "rgba(255, 42, 109, 0.38)");
+    grad.addColorStop(1, "rgba(255, 42, 109, 0.0)");
+  } else {
+    grad.addColorStop(0, "rgba(0, 240, 255, 0.34)");
+    grad.addColorStop(1, "rgba(0, 240, 255, 0.0)");
+  }
   ctx.beginPath();
-  ctx.moveTo(20, cv.height - 20);
-  ctx.quadraticCurveTo(endX * 0.55, cv.height - 22, endX, endY);
+  ctx.moveTo(startX, startY);
+  ctx.quadraticCurveTo(endX * 0.58, startY, endX, endY);
+  ctx.lineTo(endX, startY);
+  ctx.closePath();
+  ctx.fillStyle = grad;
+  ctx.fill();
+
+  // Bright Flight Line
+  ctx.beginPath();
+  ctx.moveTo(startX, startY);
+  ctx.quadraticCurveTo(endX * 0.58, startY, endX, endY);
   ctx.strokeStyle = crashed ? "#ff2a6d" : "#00f0ff";
   ctx.lineWidth = 4;
+  ctx.shadowColor = crashed ? "#ff2a6d" : "#00f0ff";
+  ctx.shadowBlur = 14;
   ctx.stroke();
+  ctx.shadowBlur = 0;
 
-  ctx.font = "28px sans-serif";
-  ctx.fillText(crashed ? "💥" : "🚀", endX - 12, endY + 6);
+  // Exhaust flame particles
+  if (STATE.aviActive) {
+    STATE.aviParticles.push({ x: endX - 10, y: endY + 4, vx: -2.5 - Math.random() * 2, vy: (Math.random() - 0.5) * 1.4, life: 1 });
+  }
+  STATE.aviParticles = STATE.aviParticles.filter((pt) => pt.life > 0.05);
+  for (const pt of STATE.aviParticles) {
+    pt.x += pt.vx; pt.y += pt.vy; pt.life -= 0.07;
+    ctx.fillStyle = `rgba(255, 165, 0, ${pt.life})`;
+    ctx.beginPath(); ctx.arc(pt.x, pt.y, 4 * pt.life, 0, Math.PI * 2); ctx.fill();
+  }
+
+  // Draw glowing rocket/jet
+  ctx.save();
+  ctx.translate(endX, endY);
+  if (crashed) {
+    ctx.fillStyle = "rgba(255, 42, 109, 0.35)";
+    ctx.beginPath(); ctx.arc(0, 0, 28, 0, Math.PI * 2); ctx.fill();
+    ctx.font = "34px sans-serif";
+    ctx.fillText("💥", -17, 12);
+  } else {
+    ctx.rotate(-0.32);
+    ctx.font = "30px sans-serif";
+    ctx.fillText("🚀", -15, 10);
+  }
+  ctx.restore();
+}
+
+function pushAviHistoryPill(mult, isWin) {
+  const bar = document.getElementById("aviHistBar");
+  const sp = document.createElement("span");
+  sp.className = "h-pill " + (isWin ? "win" : mult >= 2 ? "mid" : "low");
+  sp.textContent = Number(mult).toFixed(2) + "x";
+  bar.insertBefore(sp, bar.firstChild);
+  if (bar.children.length > 10) bar.removeChild(bar.lastChild);
 }
 
 async function startAviator() {
@@ -650,16 +1066,17 @@ async function startAviator() {
   if (!r.ok) { toast(r.error || "Error"); return; }
 
   updateBal(r.balance);
-  STATE.aviActive = true;
-  STATE.aviStartedAt = Date.now();
-  STATE.aviNextCheck = 1.35;
+  STATE.aviActive = true; STATE.aviBet = bet; STATE.aviStartedAt = Date.now();
+  STATE.aviNextCheck = 1.32; STATE.aviChecking = false; STATE.aviParticles = [];
   document.getElementById("aviStartBtn").style.display = "none";
   document.getElementById("aviOutBtn").style.display = "block";
   document.getElementById("aviMult").classList.remove("crashed");
   document.getElementById("aviStatus").textContent = "FLYING";
-  playTone(680, 0.12, "triangle");
+  document.getElementById("aviSub").textContent = "TAP CASH OUT BEFORE CRASH!";
+  playTone(680, 0.14, "triangle");
+  haptic("medium");
 
-  const loop = async () => {
+  const loop = () => {
     if (!STATE.aviActive) return;
     const secs = (Date.now() - STATE.aviStartedAt) / 1000;
     const mult = Number(Math.exp(0.145 * secs).toFixed(2));
@@ -667,13 +1084,13 @@ async function startAviator() {
     document.getElementById("aviOutBtn").textContent = `💰 CASH OUT ₹${(bet * mult).toFixed(2)}`;
     drawAviCanvas(mult, false);
 
-    if (mult >= STATE.aviNextCheck) {
-      STATE.aviNextCheck = Number((STATE.aviNextCheck * 1.38).toFixed(2));
-      const chk = await apiCall("aviator_check");
-      if (chk && chk.crashed && STATE.aviActive) {
-        finishAviatorCrash(chk);
-        return;
-      }
+    if (mult >= STATE.aviNextCheck && !STATE.aviChecking) {
+      STATE.aviChecking = true;
+      STATE.aviNextCheck = Number((STATE.aviNextCheck * 1.35).toFixed(2));
+      apiCall("aviator_check").then((chk) => {
+        STATE.aviChecking = false;
+        if (chk && chk.crashed && STATE.aviActive) finishAviatorCrash(chk);
+      });
     }
     STATE.aviRaf = requestAnimationFrame(loop);
   };
@@ -683,13 +1100,15 @@ async function startAviator() {
 function finishAviatorCrash(res) {
   STATE.aviActive = false;
   cancelAnimationFrame(STATE.aviRaf);
-  playTone(130, 0.28, "sawtooth");
-  document.getElementById("aviMult").textContent = `💥 ${res.crashPoint}x`;
+  playBoomSfx();
+  document.getElementById("aviMult").textContent = `${res.crashPoint}x`;
   document.getElementById("aviMult").classList.add("crashed");
+  document.getElementById("aviSub").textContent = "💥 FLEW AWAY / CRASHED!";
   document.getElementById("aviStatus").textContent = "CRASHED";
   document.getElementById("aviOutBtn").style.display = "none";
   document.getElementById("aviStartBtn").style.display = "block";
   drawAviCanvas(res.crashPoint, true);
+  pushAviHistoryPill(res.crashPoint, false);
   if (res.history) renderHistory(res.history);
   toast(`💥 Plane crashed at ${res.crashPoint}x!`);
 }
@@ -706,23 +1125,32 @@ async function cashoutAviator() {
   document.getElementById("aviStartBtn").style.display = "block";
   if (r.crashed) { finishAviatorCrash(r); return; }
   if (r.ok && r.cashed) {
-    playTone(920, 0.16, "triangle");
+    playWinFanfare();
     updateBal(r.balance);
+    pushAviHistoryPill(r.mult, true);
     if (r.history) renderHistory(r.history);
     document.getElementById("aviStatus").textContent = `WON ₹${r.won}`;
+    document.getElementById("aviSub").textContent = `🎉 EJECTED AT ${r.mult}x (+₹${r.won})!`;
     toast(`🎉 Cashed Out +₹${r.won} (${r.mult}x)!`);
   }
 }
 
 // ============================================================================
-// GAME 2: MINES 5x5
+// GAME 2: MINES 5x5 (3D NEON FLIP)
 // ============================================================================
+function updateMinesPreview() {
+  const b = parseInt(document.getElementById("minesBombs").value, 10) || 3;
+  document.getElementById("minesLeft").textContent = `${25 - b} 💎`;
+  document.getElementById("minesNextM").textContent = b === 3 ? "1.09x" : b === 5 ? "1.20x" : "1.60x";
+}
+
 function buildMinesGrid() {
   const box = document.getElementById("minesGrid");
   box.innerHTML = "";
   for (let i = 0; i < 25; i++) {
     const d = document.createElement("div");
-    d.className = "m-tile"; d.id = "mt_" + i; d.textContent = "🟦";
+    d.className = "m-tile"; d.id = "mt_" + i; d.textContent = "✦";
+    d.style.color = "rgba(0, 240, 255, 0.25)";
     d.onclick = () => tapMine(i);
     box.appendChild(d);
   }
@@ -731,180 +1159,585 @@ function buildMinesGrid() {
 async function startMines() {
   const bet = parseFloat(document.getElementById("minesBet").value);
   const bombs = parseInt(document.getElementById("minesBombs").value, 10);
+  const btn = document.getElementById("minesStartBtn");
+  btn.disabled = true;
   const r = await apiCall("mines_start", { bet, bombs });
+  btn.disabled = false;
   if (!r.ok) { toast(r.error || "Error"); return; }
+
   updateBal(r.balance);
-  STATE.minesActive = true;
+  STATE.minesActive = true; STATE.minesBusy = false; STATE.minesBombs = bombs; STATE.minesOpened = 0; STATE.minesBet = bet;
   buildMinesGrid();
-  document.getElementById("minesMultLbl").textContent = `Next: ${r.nextMult}x`;
+  document.getElementById("minesLeft").textContent = `${25 - bombs} 💎`;
+  document.getElementById("minesCurWin").textContent = `₹${bet}`;
+  document.getElementById("minesNextM").textContent = `${r.nextMult}x`;
+  document.getElementById("minesMultLbl").textContent = "LIVE";
   document.getElementById("minesStartBtn").style.display = "none";
   document.getElementById("minesOutBtn").style.display = "block";
   document.getElementById("minesOutBtn").textContent = `❌ Cancel & Refund ₹${bet}`;
   playTone(580, 0.08);
+  haptic("medium");
 }
 
 async function tapMine(idx) {
-  if (!STATE.minesActive) return;
+  if (!STATE.minesActive || STATE.minesBusy) return;
+  const el = document.getElementById("mt_" + idx);
+  if (!el || el.classList.contains("gem")) return;
+
+  STATE.minesBusy = true;
+  haptic("light");
   const r = await apiCall("mines_tap", { idx });
+  STATE.minesBusy = false;
   if (!r.ok) return;
+
   if (r.hitBomb) {
     STATE.minesActive = false;
-    playTone(120, 0.25, "sawtooth");
-    (r.bombs || []).forEach((b) => { const el = document.getElementById("mt_" + b); if (el) { el.className = "m-tile bomb"; el.textContent = b === idx ? "💥" : "💣"; } });
+    playBoomSfx();
+    for (let i = 0; i < 25; i++) {
+      const t = document.getElementById("mt_" + i);
+      if (t && !t.classList.contains("gem")) t.classList.add("dim");
+    }
+    (r.bombs || []).forEach((b) => {
+      const t = document.getElementById("mt_" + b);
+      if (t) { t.className = "m-tile bomb"; t.style.color = "#fff"; t.textContent = b === idx ? "💥" : "💣"; }
+    });
+    document.getElementById("minesMultLbl").textContent = "BOOM 💥";
     document.getElementById("minesOutBtn").style.display = "none";
     document.getElementById("minesStartBtn").style.display = "block";
     if (r.history) renderHistory(r.history);
-    toast("💥 BOOM! You hit a bomb!");
+    toast("💥 BOOM! You hit a hidden bomb!");
     return;
   }
-  playTone(840, 0.08);
-  const el = document.getElementById("mt_" + idx);
-  if (el) { el.className = "m-tile gem"; el.textContent = "💎"; }
-  document.getElementById("minesMultLbl").textContent = `${r.mult}x (Next ${r.nextMult}x)`;
+
+  playTone(760 + STATE.minesOpened * 45, 0.09, "triangle");
+  STATE.minesOpened = (r.opened || []).length;
+  el.className = "m-tile gem"; el.style.color = "#fff"; el.textContent = "💎";
+  document.getElementById("minesLeft").textContent = `${25 - STATE.minesBombs - STATE.minesOpened} 💎`;
+  document.getElementById("minesCurWin").textContent = `₹${r.currentWin}`;
+  document.getElementById("minesNextM").textContent = `${r.nextMult}x`;
+  document.getElementById("minesMultLbl").textContent = `${r.mult}x`;
   document.getElementById("minesOutBtn").textContent = `💰 CASH OUT ₹${r.currentWin} (${r.mult}x)`;
 }
 
 async function cashoutMines() {
-  if (!STATE.minesActive) return;
+  if (!STATE.minesActive || STATE.minesBusy) return;
+  STATE.minesBusy = true;
   STATE.minesActive = false;
   const r = await apiCall("mines_cashout");
+  STATE.minesBusy = false;
   document.getElementById("minesOutBtn").style.display = "none";
   document.getElementById("minesStartBtn").style.display = "block";
   if (r.ok) {
-    playTone(980, 0.16);
     updateBal(r.balance);
-    (r.bombs || []).forEach((b) => { const el = document.getElementById("mt_" + b); if (el) el.textContent = "💣"; });
+    (r.bombs || []).forEach((b) => {
+      const t = document.getElementById("mt_" + b);
+      if (t) { t.style.color = "#fff"; t.textContent = "💣"; t.classList.add("dim"); }
+    });
     if (r.history) renderHistory(r.history);
-    toast(`💎 Cashed out ₹${r.won} (${r.mult}x)!`);
+    if (STATE.minesOpened > 0) { playWinFanfare(); toast(`💎 Cashed out +₹${r.won} (${r.mult}x)!`); }
+    else { playTone(460, 0.08); toast(`🔄 Refunded ₹${r.won}`); }
   }
 }
 
 // ============================================================================
-// GAME 3: CHICKEN ROAD
+// GAME 3: REAL 60FPS CANVAS CHICKEN ROAD (MOVING CARS + HOPPING CHICKEN!)
 // ============================================================================
 const CHK_MULTS = [1.0, 1.28, 1.7, 2.35, 3.4, 5.2, 8.8];
-function renderChickenRoad(curLane, hit) {
-  const box = document.getElementById("chkRoad");
-  let html = "";
-  for (let i = 1; i <= 6; i++) {
-    let cls = "lane", ico = "🛣️";
-    if (i < curLane) { cls += " safe"; ico = "✅"; }
-    else if (i === curLane) { cls += hit ? " hit" : " safe"; ico = hit ? "💥" : "🐔"; }
-    html += `<div class="${cls}"><span class="ico">${ico}</span>${CHK_MULTS[i]}x</div>`;
+const CAR_COLORS = ["#ff2a6d", "#00f0ff", "#ffbe0b", "#a855f7", "#38bdf8", "#f97316"];
+
+function laneCenterX(laneIdx) {
+  // 0 = Start Sidewalk (34), 1..6 = 6 Highway Lanes, 7 = Finish Zone
+  if (laneIdx <= 0) return 34;
+  if (laneIdx >= 7) return 448;
+  return 68 + (laneIdx - 1) * 60 + 30;
+}
+
+function initChickenTraffic() {
+  STATE.chkCars = [];
+  for (let lane = 1; lane <= 6; lane++) {
+    const dir = lane % 2 === 0 ? 1 : -1;
+    const speed = (1.7 + Math.random() * 1.4) * dir;
+    for (let c = 0; c < 2; c++) {
+      STATE.chkCars.push({
+        lane,
+        y: c * 155 + Math.random() * 60,
+        speed,
+        color: CAR_COLORS[(lane + c) % CAR_COLORS.length],
+        isTruck: (lane + c) % 3 === 0
+      });
+    }
   }
-  box.innerHTML = html;
+  if (!STATE.chkActive) {
+    STATE.chkLane = 0; STATE.chkTargetLane = 0; STATE.chkVisualX = laneCenterX(0);
+    STATE.chkHit = false; STATE.chkKillerCar = null;
+  }
+}
+
+function startChickenCanvasLoop() {
+  if (STATE.chkRaf) return;
+  if (!STATE.chkCars.length) initChickenTraffic();
+  const loop = () => {
+    if (STATE.activeScreen !== "scrChicken") { STATE.chkRaf = null; return; }
+    drawChickenScene();
+    STATE.chkRaf = requestAnimationFrame(loop);
+  };
+  STATE.chkRaf = requestAnimationFrame(loop);
+}
+
+function stopChickenCanvasLoop() {
+  if (STATE.chkRaf) { cancelAnimationFrame(STATE.chkRaf); STATE.chkRaf = null; }
+}
+
+function drawNeonCar(ctx, x, y, color, dir, isTruck) {
+  const w = 32, h = isTruck ? 64 : 48;
+  ctx.save();
+  ctx.translate(x, y);
+  // Headlight beam
+  const beamGrad = ctx.createLinearGradient(0, dir > 0 ? h/2 : -h/2, 0, dir > 0 ? h/2 + 34 : -h/2 - 34);
+  beamGrad.addColorStop(0, "rgba(255, 245, 190, 0.35)");
+  beamGrad.addColorStop(1, "rgba(255, 245, 190, 0)");
+  ctx.fillStyle = beamGrad;
+  ctx.beginPath();
+  if (dir > 0) { ctx.moveTo(-12, h/2); ctx.lineTo(12, h/2); ctx.lineTo(22, h/2 + 34); ctx.lineTo(-22, h/2 + 34); }
+  else { ctx.moveTo(-12, -h/2); ctx.lineTo(12, -h/2); ctx.lineTo(22, -h/2 - 34); ctx.lineTo(-22, -h/2 - 34); }
+  ctx.fill();
+
+  // Car body
+  ctx.fillStyle = color;
+  ctx.shadowColor = color; ctx.shadowBlur = 10;
+  ctx.beginPath();
+  ctx.roundRect(-w/2, -h/2, w, h, 8);
+  ctx.fill();
+  ctx.shadowBlur = 0;
+
+  // Windshield
+  ctx.fillStyle = "#081024";
+  ctx.beginPath();
+  ctx.roundRect(-w/2 + 4, dir > 0 ? 2 : -16, w - 8, 14, 4);
+  ctx.fill();
+
+  // Lights
+  ctx.fillStyle = "#fff7cc";
+  const frontY = dir > 0 ? h/2 - 4 : -h/2 + 1;
+  ctx.fillRect(-11, frontY, 6, 3); ctx.fillRect(5, frontY, 6, 3);
+  ctx.restore();
+}
+
+function drawChickenScene() {
+  const cv = document.getElementById("chkCanvas");
+  const ctx = cv.getContext("2d");
+  const W = cv.width, H = cv.height;
+  const t = Date.now() * 0.004;
+
+  // Start Sidewalk (Left)
+  ctx.fillStyle = "#1a2540";
+  ctx.fillRect(0, 0, 68, H);
+  ctx.fillStyle = "#00f0ff";
+  ctx.font = "bold 11px sans-serif";
+  ctx.fillText("START", 14, 22);
+
+  // Finish Gold Zone (Right)
+  const finGrad = ctx.createLinearGradient(428, 0, W, 0);
+  finGrad.addColorStop(0, "#3d2d06"); finGrad.addColorStop(1, "#664a08");
+  ctx.fillStyle = finGrad;
+  ctx.fillRect(428, 0, W - 428, H);
+  ctx.fillStyle = "#ffd000";
+  ctx.font = "bold 11px sans-serif";
+  ctx.fillText("WIN", 442, 22);
+  ctx.font = "22px sans-serif";
+  ctx.fillText("👑", 442, H / 2 + 8);
+
+  // 6 Asphalt Highway Lanes
+  for (let lane = 1; lane <= 6; lane++) {
+    const lx = 68 + (lane - 1) * 60;
+    const isCleared = lane <= STATE.chkLane && !STATE.chkHit;
+    ctx.fillStyle = isCleared ? "#112829" : (lane % 2 === 0 ? "#12182b" : "#151c33");
+    ctx.fillRect(lx, 0, 60, H);
+
+    // Dashed white dividers
+    ctx.strokeStyle = "rgba(255,255,255,0.18)";
+    ctx.setLineDash([12, 12]);
+    ctx.lineDashOffset = (lane % 2 === 0 ? -t * 25 : t * 25);
+    ctx.beginPath(); ctx.moveTo(lx, 0); ctx.lineTo(lx, H); ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Lane Multiplier Coin Badge (just like real Chicken Road!)
+    const cx = lx + 30;
+    const cy = H / 2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 20, 0, Math.PI * 2);
+    ctx.fillStyle = isCleared ? "rgba(0, 255, 136, 0.25)" : "rgba(255, 190, 11, 0.14)";
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = isCleared ? "#00ff88" : "rgba(255, 190, 11, 0.55)";
+    ctx.stroke();
+
+    ctx.fillStyle = isCleared ? "#00ff88" : "#ffbe0b";
+    ctx.font = "bold 11px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(CHK_MULTS[lane] + "x", cx, cy + 4);
+
+    // Golden Traffic Barrier on safely passed lanes (stops cars!)
+    if (isCleared) {
+      ctx.fillStyle = "#ffbe0b";
+      ctx.fillRect(lx + 8, 28, 44, 10);
+      ctx.fillStyle = "#111";
+      ctx.fillRect(lx + 15, 28, 8, 10); ctx.fillRect(lx + 33, 28, 8, 10);
+    }
+  }
+  ctx.textAlign = "left";
+
+  // Update & draw moving neon cars (cars skip cleared lanes!)
+  for (const car of STATE.chkCars) {
+    if (car.lane <= STATE.chkLane && !STATE.chkHit) continue;
+    car.y += car.speed;
+    if (car.speed > 0 && car.y > H + 50) car.y = -50;
+    if (car.speed < 0 && car.y < -50) car.y = H + 50;
+    drawNeonCar(ctx, laneCenterX(car.lane), car.y, car.color, car.speed, car.isTruck);
+  }
+
+  // Killer car animation on Hit!
+  if (STATE.chkKillerCar) {
+    const kc = STATE.chkKillerCar;
+    kc.y += (H / 2 - kc.y) * 0.28;
+    drawNeonCar(ctx, laneCenterX(kc.lane), kc.y, "#ff2a6d", 1, false);
+  }
+
+  // Smooth Chicken Hop Interpolation
+  const destX = laneCenterX(STATE.chkTargetLane);
+  STATE.chkVisualX += (destX - STATE.chkVisualX) * 0.22;
+  if (STATE.chkJumpT > 0) STATE.chkJumpT = Math.max(0, STATE.chkJumpT - 0.08);
+  const hopOffset = Math.sin(STATE.chkJumpT * Math.PI) * 24;
+
+  // Chicken Shadow
+  ctx.fillStyle = "rgba(0,0,0,0.45)";
+  ctx.beginPath();
+  ctx.ellipse(STATE.chkVisualX, H / 2 + 16, 14, 6, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Chicken Character (or Crash Explosion!)
+  ctx.save();
+  ctx.translate(STATE.chkVisualX, H / 2 - hopOffset);
+  if (STATE.chkHit) {
+    ctx.font = "34px sans-serif";
+    ctx.fillText("💥", -17, 10);
+  } else {
+    const bob = Math.sin(t * 2.5) * 2.5;
+    ctx.font = "30px sans-serif";
+    ctx.fillText("🐔", -15, 10 + bob);
+  }
+  ctx.restore();
+
+  // Feather/Explosion particles
+  STATE.chkExplode = STATE.chkExplode.filter((pt) => pt.life > 0.04);
+  for (const pt of STATE.chkExplode) {
+    pt.x += pt.vx; pt.y += pt.vy; pt.life -= 0.04;
+    ctx.fillStyle = pt.color;
+    ctx.globalAlpha = pt.life;
+    ctx.beginPath(); ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha = 1;
+  }
 }
 
 async function startChicken() {
   const bet = parseFloat(document.getElementById("chkBet").value);
+  const btn = document.getElementById("chkStartBtn");
+  btn.disabled = true;
   const r = await apiCall("chicken_start", { bet });
+  btn.disabled = false;
   if (!r.ok) { toast(r.error || "Error"); return; }
+
   updateBal(r.balance);
-  STATE.chkActive = true; STATE.chkLane = 0;
-  renderChickenRoad(0, false);
+  STATE.chkActive = true; STATE.chkBusy = false; STATE.chkBet = bet;
+  STATE.chkLane = 0; STATE.chkTargetLane = 0; STATE.chkVisualX = laneCenterX(0);
+  STATE.chkHit = false; STATE.chkKillerCar = null;
   document.getElementById("chkMultLbl").textContent = "1.00x";
+  document.getElementById("chkLaneTxt").textContent = "START";
+  document.getElementById("chkWinTxt").textContent = `₹${bet}`;
+  document.getElementById("chkNextTxt").textContent = "1.28x";
   document.getElementById("chkStartBtn").style.display = "none";
   document.getElementById("chkControls").hidden = false;
   document.getElementById("chkOutBtn").textContent = `❌ Refund ₹${bet}`;
   playTone(600, 0.08);
+  haptic("medium");
 }
 
 async function stepChicken() {
-  if (!STATE.chkActive) return;
+  if (!STATE.chkActive || STATE.chkBusy) return;
+  STATE.chkBusy = true;
+  document.getElementById("chkJumpBtn").disabled = true;
   const r = await apiCall("chicken_step");
+  STATE.chkBusy = false;
+  document.getElementById("chkJumpBtn").disabled = false;
   if (!r.ok) return;
+
+  STATE.chkTargetLane = r.lane;
+  STATE.chkJumpT = 1;
+
   if (r.hit) {
-    STATE.chkActive = false;
-    playTone(130, 0.25, "sawtooth");
-    renderChickenRoad(r.lane, true);
+    STATE.chkActive = false; STATE.chkLane = r.lane; STATE.chkHit = true;
+    STATE.chkKillerCar = { lane: r.lane, y: -30 };
+    for (let i = 0; i < 22; i++) {
+      STATE.chkExplode.push({ x: laneCenterX(r.lane), y: 135, vx: (Math.random() - 0.5) * 9, vy: (Math.random() - 0.5) * 9, r: 3 + Math.random() * 4, color: i % 2 ? "#ff2a6d" : "#fff", life: 1 });
+    }
+    playBoomSfx();
     document.getElementById("chkControls").hidden = true;
     document.getElementById("chkStartBtn").style.display = "block";
+    document.getElementById("chkLaneTxt").textContent = `HIT #${r.lane}`;
+    document.getElementById("chkWinTxt").textContent = "₹0";
     if (r.history) renderHistory(r.history);
-    toast(`🚗💥 Hit on Lane #${r.lane}!`);
+    toast(`🚗💥 Car hit Chicken on Lane #${r.lane}!`);
     return;
   }
-  playTone(860, 0.09);
-  renderChickenRoad(r.lane, false);
+
+  STATE.chkLane = r.lane;
+  playTone(720 + r.lane * 70, 0.1, "triangle");
+  haptic("light");
   document.getElementById("chkMultLbl").textContent = `${r.mult}x`;
+  document.getElementById("chkLaneTxt").textContent = `Lane ${r.lane}/6`;
+
   if (r.cleared) {
     STATE.chkActive = false;
+    STATE.chkTargetLane = 7;
     updateBal(r.balance);
+    playWinFanfare();
+    document.getElementById("chkWinTxt").textContent = `₹${r.won}`;
+    document.getElementById("chkNextTxt").textContent = "DONE 👑";
     document.getElementById("chkControls").hidden = true;
     document.getElementById("chkStartBtn").style.display = "block";
     if (r.history) renderHistory(r.history);
-    toast(`👑 All 6 Lanes Cleared! +₹${r.won}!`);
+    toast(`👑 ALL 6 LANES CLEARED! +₹${r.won} (${r.mult}x)!`);
   } else {
+    document.getElementById("chkWinTxt").textContent = `₹${r.currentWin}`;
+    document.getElementById("chkNextTxt").textContent = `${r.nextMult}x`;
     document.getElementById("chkOutBtn").textContent = `💰 Cash ₹${r.currentWin}`;
   }
 }
 
 async function cashoutChicken() {
-  if (!STATE.chkActive) return;
-  STATE.chkActive = false;
+  if (!STATE.chkActive || STATE.chkBusy) return;
+  STATE.chkBusy = true; STATE.chkActive = false;
   const r = await apiCall("chicken_cashout");
+  STATE.chkBusy = false;
   document.getElementById("chkControls").hidden = true;
   document.getElementById("chkStartBtn").style.display = "block";
   if (r.ok) {
-    playTone(950, 0.14);
     updateBal(r.balance);
     if (r.history) renderHistory(r.history);
-    toast(`🐔 Cashed out ₹${r.won} (${r.mult}x)!`);
+    if (STATE.chkLane > 0) { playWinFanfare(); toast(`🐔 Safe Cash Out +₹${r.won} (${r.mult}x)!`); }
+    else { playTone(460, 0.08); toast(`🔄 Refunded ₹${r.won}`); }
   }
 }
 
 // ============================================================================
-// GAME 4: COLOR WHEEL
+// GAME 4: PRECISION CANVAS COLOR ROULETTE WHEEL (15 SLOTS + LED BULBS)
 // ============================================================================
+// Slot 0 = GREEN (8x), Odd = RED (1.9x), Even 2..14 = BLACK (1.9x)
+const WHEEL_SLOTS = [];
+for (let i = 0; i < 15; i++) {
+  WHEEL_SLOTS.push(i === 0 ? "GREEN" : i % 2 === 1 ? "RED" : "BLACK");
+}
+
+function drawRouletteWheel() {
+  const cv = document.getElementById("wheelCanvas");
+  const ctx = cv.getContext("2d");
+  const W = cv.width, H = cv.height, cx = W / 2, cy = H / 2, R = 132;
+  ctx.clearRect(0, 0, W, H);
+
+  // Outer golden bezel
+  ctx.beginPath(); ctx.arc(cx, cy, R + 14, 0, Math.PI * 2);
+  const rimG = ctx.createRadialGradient(cx, cy, R, cx, cy, R + 15);
+  rimG.addColorStop(0, "#1c2747"); rimG.addColorStop(0.6, "#ffbe0b"); rimG.addColorStop(1, "#7c4a00");
+  ctx.fillStyle = rimG; ctx.fill();
+
+  // Blinking LED rim bulbs
+  for (let b = 0; b < 18; b++) {
+    const a = (b / 18) * Math.PI * 2;
+    const bx = cx + Math.cos(a) * (R + 7);
+    const by = cy + Math.sin(a) * (R + 7);
+    const lit = (b + STATE.wheelLedTick) % 2 === 0;
+    ctx.beginPath(); ctx.arc(bx, by, 3.2, 0, Math.PI * 2);
+    ctx.fillStyle = lit ? "#fff8d6" : "#4a3305";
+    ctx.fill();
+  }
+
+  // Spinning wheel wedges
+  const segAng = (Math.PI * 2) / WHEEL_SLOTS.length;
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(STATE.wheelRot);
+
+  for (let i = 0; i < WHEEL_SLOTS.length; i++) {
+    const a0 = i * segAng, a1 = a0 + segAng;
+    const clr = WHEEL_SLOTS[i];
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, R, a0, a1); ctx.closePath();
+    ctx.fillStyle = clr === "GREEN" ? "#00d474" : clr === "RED" ? "#e6244b" : "#151c30";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.35)"; ctx.lineWidth = 1.5; ctx.stroke();
+
+    // Multiplier label on wedge
+    ctx.save();
+    ctx.rotate(a0 + segAng / 2);
+    ctx.fillStyle = "#fff";
+    ctx.font = "bold 12px sans-serif";
+    ctx.textAlign = "right";
+    ctx.fillText(clr === "GREEN" ? "8x" : "1.9x", R - 12, 4);
+    ctx.restore();
+  }
+
+  // Center metallic hub
+  ctx.beginPath(); ctx.arc(0, 0, 28, 0, Math.PI * 2);
+  ctx.fillStyle = "#0b1122"; ctx.fill();
+  ctx.lineWidth = 4; ctx.strokeStyle = "#ffbe0b"; ctx.stroke();
+  ctx.fillStyle = "#00f0ff"; ctx.font = "bold 13px sans-serif"; ctx.textAlign = "center";
+  ctx.fillText("SPIN", 0, 5);
+  ctx.restore();
+
+  // Top Fixed Pointer Triangle (12 o'clock)
+  ctx.beginPath();
+  ctx.moveTo(cx, cy - R + 10);
+  ctx.lineTo(cx - 12, cy - R - 14);
+  ctx.lineTo(cx + 12, cy - R - 14);
+  ctx.closePath();
+  ctx.fillStyle = "#00f0ff";
+  ctx.shadowColor = "#00f0ff"; ctx.shadowBlur = 10;
+  ctx.fill();
+  ctx.shadowBlur = 0;
+}
+
 function pickColor(c) {
   STATE.clrPick = c;
   playTone(500, 0.05);
+  haptic("light");
   ["RED", "BLACK", "GREEN"].forEach((x) => document.getElementById("pick" + x).classList.toggle("sel", x === c));
 }
 
+function pushColorHistoryPill(clr) {
+  const bar = document.getElementById("clrHistBar");
+  const sp = document.createElement("span");
+  sp.className = "h-pill " + (clr === "GREEN" ? "win" : clr === "RED" ? "low" : "");
+  sp.textContent = clr === "GREEN" ? "🟢 GREEN" : clr === "RED" ? "🔴 RED" : "⚫ BLACK";
+  bar.insertBefore(sp, bar.firstChild);
+  if (bar.children.length > 10) bar.removeChild(bar.lastChild);
+}
+
 async function spinColor() {
+  if (STATE.wheelSpinning) return;
   const bet = parseFloat(document.getElementById("clrBet").value);
   const btn = document.getElementById("clrSpinBtn");
-  btn.disabled = true;
+  btn.disabled = true; STATE.wheelSpinning = true;
+
   const r = await apiCall("color_spin", { bet, pick: STATE.clrPick });
-  if (!r.ok) { btn.disabled = false; toast(r.error || "Error"); return; }
+  if (!r.ok) { btn.disabled = false; STATE.wheelSpinning = false; toast(r.error || "Error"); return; }
 
-  const targetAngles = { GREEN: 18, RED: 72, BLACK: 144 };
-  STATE.wheelAngle += 1440 + (360 - (STATE.wheelAngle % 360)) + (360 - targetAngles[r.landed]);
-  document.getElementById("colorWheel").style.transform = `rotate(${STATE.wheelAngle}deg)`;
-  playTone(620, 0.12);
+  // Find exact matching wedge index for server's `r.landed` color!
+  const matchingIndices = WHEEL_SLOTS.map((c, i) => (c === r.landed ? i : -1)).filter((i) => i !== -1);
+  const targetIdx = matchingIndices[Math.floor(Math.random() * matchingIndices.length)];
+  const segAng = (Math.PI * 2) / WHEEL_SLOTS.length;
+  const segCenter = (targetIdx + 0.5) * segAng;
 
-  setTimeout(() => {
-    btn.disabled = false;
-    updateBal(r.balance);
-    if (r.history) renderHistory(r.history);
-    if (r.won) { playTone(980, 0.18); toast(`🎉 Landed ${r.landed}! Won +₹${r.winAmt}!`); }
-    else { playTone(180, 0.2, "sawtooth"); toast(`🎡 Landed ${r.landed} — Try again!`); }
-  }, 2250);
+  // Compute exact final rotation angle so targetIdx stops dead-center under 12 o'clock pointer (-PI/2)
+  const twoPi = Math.PI * 2;
+  const desiredMod = (((-Math.PI / 2 - segCenter) % twoPi) + twoPi) % twoPi;
+  const currentMod = ((STATE.wheelRot % twoPi) + twoPi) % twoPi;
+  let delta = desiredMod - currentMod;
+  if (delta < 0) delta += twoPi;
+  const totalSpin = twoPi * 5 + delta;
+
+  const startRot = STATE.wheelRot;
+  const startTime = performance.now();
+  const dur = 2600;
+  let lastSlotPassed = -1;
+
+  const anim = (now) => {
+    const p = Math.min(1, (now - startTime) / dur);
+    const ease = 1 - Math.pow(1 - p, 3.5);
+    STATE.wheelRot = startRot + totalSpin * ease;
+    const slotPassed = Math.floor(STATE.wheelRot / segAng);
+    if (slotPassed !== lastSlotPassed) {
+      lastSlotPassed = slotPassed;
+      STATE.wheelLedTick++;
+      playTone(820, 0.02, "triangle", 0.035);
+    }
+    drawRouletteWheel();
+
+    if (p < 1) {
+      requestAnimationFrame(anim);
+    } else {
+      STATE.wheelSpinning = false;
+      btn.disabled = false;
+      updateBal(r.balance);
+      pushColorHistoryPill(r.landed);
+      document.getElementById("clrResLbl").textContent = r.landed;
+      if (r.history) renderHistory(r.history);
+      if (r.won) { playWinFanfare(); toast(`🎉 Landed ${r.landed}! Won +₹${r.winAmt} (${r.mult}x)!`); }
+      else { playBoomSfx(); toast(`🎡 Landed ${r.landed} — Try again!`); }
+    }
+  };
+  requestAnimationFrame(anim);
 }
 
 // ============================================================================
-// GAME 5: MEGA 777 SLOTS
+// GAME 5: MEGA 777 SLOTS (SEQUENTIAL REEL STOP + LASER PAYLINE)
 // ============================================================================
 async function spinSlots() {
+  if (STATE.slotSpinning) return;
   const bet = parseFloat(document.getElementById("slotBet").value);
   const btn = document.getElementById("slotSpinBtn");
-  btn.disabled = true;
+  btn.disabled = true; STATE.slotSpinning = true;
+  document.getElementById("slotPayline").classList.remove("hit");
+  document.getElementById("slotMarqueeRes").textContent = "SPINNING...";
+
   const syms = ["🍒", "🍋", "🔔", "💎", "7️⃣"];
-  const spinAnim = setInterval(() => {
-    for (let i = 0; i < 3; i++) document.getElementById("reel" + i).textContent = syms[Math.floor(Math.random() * 5)];
-  }, 75);
+  const reels = [0, 1, 2].map((i) => document.getElementById("reel" + i));
+  const stopped = [false, false, false];
+  reels.forEach((el) => { el.classList.remove("landed"); el.classList.add("spinning"); });
+
+  const spinIv = setInterval(() => {
+    for (let i = 0; i < 3; i++) {
+      if (!stopped[i]) reels[i].textContent = syms[Math.floor(Math.random() * syms.length)];
+    }
+    playTone(420, 0.025, "square", 0.025);
+  }, 70);
 
   const r = await apiCall("slots_spin", { bet });
-  setTimeout(() => {
-    clearInterval(spinAnim);
-    btn.disabled = false;
-    if (!r.ok) { toast(r.error || "Error"); return; }
-    r.reels.forEach((s, i) => { document.getElementById("reel" + i).textContent = s; });
-    updateBal(r.balance);
-    if (r.history) renderHistory(r.history);
-    if (r.winAmt > 0) { playTone(1040, 0.2); toast(`🎰 JACKPOT! Won +₹${r.winAmt} (${r.mult}x)!`); }
-    else { playTone(170, 0.18, "sawtooth"); toast("🎰 No match this spin!"); }
-  }, 650);
+  if (!r.ok) {
+    clearInterval(spinIv);
+    reels.forEach((el) => el.classList.remove("spinning"));
+    btn.disabled = false; STATE.slotSpinning = false;
+    document.getElementById("slotMarqueeRes").textContent = "READY";
+    toast(r.error || "Error");
+    return;
+  }
+
+  // Stop reels dramatically one by one (Reel 1 -> Reel 2 -> Reel 3)
+  [450, 880, 1320].forEach((delay, idx) => {
+    setTimeout(() => {
+      stopped[idx] = true;
+      reels[idx].classList.remove("spinning");
+      reels[idx].classList.add("landed");
+      reels[idx].textContent = r.reels[idx];
+      playTone(580 + idx * 140, 0.09, "triangle", 0.08);
+      haptic("light");
+
+      if (idx === 2) {
+        clearInterval(spinIv);
+        btn.disabled = false; STATE.slotSpinning = false;
+        updateBal(r.balance);
+        if (r.history) renderHistory(r.history);
+        if (r.winAmt > 0) {
+          document.getElementById("slotPayline").classList.add("hit");
+          document.getElementById("slotMarqueeRes").textContent = `WON +₹${r.winAmt}!`;
+          playWinFanfare();
+          toast(`🎰 ${r.mult >= 10 ? "👑 MEGA 777 JACKPOT!!" : "SLOT WINNER!"} +₹${r.winAmt} (${r.mult}x)`);
+        } else {
+          document.getElementById("slotMarqueeRes").textContent = "TRY AGAIN";
+          playTone(170, 0.16, "sawtooth");
+          toast("🎰 No match this spin!");
+        }
+      }
+    }, delay);
+  });
 }
 
 // ============================================================================
@@ -934,7 +1767,7 @@ async function initApp() {
 
   const topBox = document.getElementById("topList");
   topBox.innerHTML = (r.topPlayers || []).length
-    ? r.topPlayers.map((u, i) => `<div class="list-item"><b>#${i + 1} ${u.name}</b><span style="color:var(--green);font-weight:800;">₹${u.balance} (${u.wins}W)</span></div>`).join("")
+    ? r.topPlayers.map((u, i) => `<div class="list-item"><b>#${i + 1} ${u.name}</b><span style="color:var(--green);font-weight:900;">₹${u.balance} (${u.wins}W)</span></div>`).join("")
     : `<div class="list-item" style="color:var(--muted)">No ranked players yet.</div>`;
 
   if (STATE.isOwner) {
