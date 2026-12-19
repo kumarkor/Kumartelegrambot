@@ -1,9 +1,9 @@
 // ============================================================================
-// ⚡ FILE: api/game_api.js — SERVER-SIDE ANTI-HACK MINI APP GAME ENGINE
+// ⚡ FILE: api/game_api.js — TURBO ANTI-HACK MINI APP + PVP 1v1 ENGINE v2
 // Endpoint: https://kumartelegrambot.vercel.app/api/game_api
-// - Strict Verification Guard (Blocks Unverified / Banned / Direct Browser Hack)
-// - Server-Side Payouts for Aviator, Mines 5x5, Chicken Road, Color Wheel & Slots
-// - Live Owner Admin Controls (Toggle Games ON/OFF + Limits directly from Mini App!)
+// Games (9 Total — All Server-Verified & Live ON/OFF Toggleable):
+// Solo: aviator, mines, chicken, color, slots, plinko, dice_slider
+// PvP 1v1: pvp_ox (Tic-Tac-Toe), pvp_dice (2-Dice Battle)
 // ============================================================================
 
 const PRIMARY_FIREBASE_URL = "https://kumarkorapp-default-rtdb.asia-southeast1.firebasedatabase.app";
@@ -14,10 +14,15 @@ const DEFAULT_ENABLED_GAMES = {
   mines: true,
   chicken: true,
   color: true,
-  slots: true
+  slots: true,
+  plinko: true,
+  dice_slider: true,
+  pvp_ox: true,
+  pvp_dice: true
 };
 
 const CHICKEN_MULTS = [1.0, 1.28, 1.7, 2.35, 3.4, 5.2, 8.8];
+const PLINKO_MULTS = [8.0, 3.0, 1.5, 0.7, 0.3, 0.7, 1.5, 3.0, 8.0];
 const SLOT_SYMBOLS = ["🍒", "🍋", "🔔", "💎", "7️⃣"];
 
 function toArr(v) {
@@ -25,6 +30,30 @@ function toArr(v) {
   if (Array.isArray(v)) return v.filter((x) => x !== undefined && x !== null);
   if (typeof v === "object") return Object.values(v).filter((x) => x !== undefined && x !== null);
   return [];
+}
+
+function normalizeOxBoard(board) {
+  const out = ["", "", "", "", "", "", "", "", ""];
+  if (!board) return out;
+  for (let i = 0; i < 9; i++) {
+    const v = board[i] !== undefined ? board[i] : board[String(i)];
+    if (v === "X" || v === "O") out[i] = v;
+  }
+  return out;
+}
+
+function checkOxWin(board) {
+  const b = normalizeOxBoard(board);
+  const lines = [
+    [0, 1, 2], [3, 4, 5], [6, 7, 8],
+    [0, 3, 6], [1, 4, 7], [2, 5, 8],
+    [0, 4, 8], [2, 4, 6]
+  ];
+  for (const [a, x, c] of lines) {
+    if (b[a] && b[a] === b[x] && b[a] === b[c]) return b[a];
+  }
+  if (b.every((c) => c !== "")) return "DRAW";
+  return "";
 }
 
 function numOrDef(v, d) {
@@ -59,13 +88,13 @@ function calcMinesMultiplier(openedCount, bombCount) {
   for (let i = 0; i < openedCount; i++) {
     prob *= (25 - bombCount - i) / (25 - i);
   }
-  const raw = (0.96 / prob);
-  return Number(Math.max(1.05, raw).toFixed(2));
+  return Number(Math.max(1.05, 0.96 / prob).toFixed(2));
 }
 
+// FASTER, THRILLING AVIATOR FORMULA (Synced 1:1 with Client!)
 function aviatorMultAt(elapsedMs) {
   const secs = Math.max(0, elapsedMs / 1000);
-  return Number(Math.exp(0.145 * secs).toFixed(2));
+  return Number(Math.exp(0.24 * secs).toFixed(2));
 }
 
 async function fb(path, method = "GET", data = null) {
@@ -87,7 +116,7 @@ export default async function handler(req, res) {
   res.setHeader("Access-Control-Allow-Headers", "Content-Type");
 
   if (req.method === "OPTIONS") return res.status(200).end();
-  if (req.method === "GET") return res.status(200).json({ ok: true, engine: "Neon Game MiniApp API Online" });
+  if (req.method === "GET") return res.status(200).json({ ok: true, engine: "Neon Game + PvP API v2 Online" });
 
   let body = {};
   try {
@@ -115,12 +144,24 @@ export default async function handler(req, res) {
   }
 
   const isOwner = isOwnerUser(b, uid);
-  const p = rawP || { id: uid, name: String(body.userName || "Player"), balance: 0, totalWon: 0, totalLost: 0, gamesPlayed: 0, gamesWon: 0, verified: false, banned: false, history: [] };
+  const p = rawP || {
+    id: uid,
+    name: String(body.userName || "Player"),
+    balance: 0,
+    totalWon: 0,
+    totalLost: 0,
+    gamesPlayed: 0,
+    gamesWon: 0,
+    verified: false,
+    banned: false,
+    history: []
+  };
   p.balance = numOrDef(p.balance, 0);
   p.history = toArr(p.history);
+  if (body.userName && (!p.name || p.name === "Player")) p.name = String(body.userName).slice(0, 24);
 
   if (b.maintenance && !isOwner) {
-    return res.status(200).json({ ok: false, locked: true, error: "🛠️ Arcade is under maintenance. Check back soon!" });
+    return res.status(200).json({ ok: false, locked: true, error: "🛠️ Arcade is under maintenance!" });
   }
   if (p.banned && !isOwner) {
     return res.status(200).json({ ok: false, locked: true, error: "🚫 Your account is banned." });
@@ -134,7 +175,15 @@ export default async function handler(req, res) {
   const maxBet = numOrDef(b.maxBet, 5000);
   const winRatePct = numOrDef(b.winRatePct, 45);
 
-  // ---- 1. INIT PROFILE, GAMES STATUS & LEADERBOARD ----
+  function checkPlayable(gameKey, rawBet) {
+    if (!enabledGames[gameKey]) return { ok: false, error: "🔴 This game is currently turned OFF by Admin." };
+    const bet = Number(parseFloat(rawBet).toFixed(2));
+    if (isNaN(bet) || bet < minBet || bet > maxBet) return { ok: false, error: `Allowed bet: ₹${minBet} – ₹${maxBet}` };
+    if (p.balance < bet) return { ok: false, error: `Insufficient balance (₹${p.balance}). Top up in Telegram Bot!` };
+    return { ok: true, bet };
+  }
+
+  // ---- 1. INIT APP + LEADERBOARD + RECENT WINNERS ----
   if (action === "init") {
     const allP = (await fb(`${basePath}/playersMap`, "GET")) || {};
     const topPlayers = Object.values(allP)
@@ -150,7 +199,7 @@ export default async function handler(req, res) {
       botUsername: b.username || "",
       player: {
         id: p.id,
-        name: p.name || String(body.userName || "Player"),
+        name: p.name || "Player",
         balance: p.balance,
         totalWon: numOrDef(p.totalWon, 0),
         gamesWon: numOrDef(p.gamesWon, 0),
@@ -162,7 +211,7 @@ export default async function handler(req, res) {
     });
   }
 
-  // ---- 2. OWNER ADMIN ACTIONS DIRECTLY FROM MINI APP! ----
+  // ---- 2. ADMIN LIVE CONTROLS (TOGGLE ALL 9 GAMES ON/OFF!) ----
   if (action === "admin_toggle_game") {
     if (!isOwner) return res.status(200).json({ ok: false, error: "Owner only!" });
     const gKey = String(body.game || "");
@@ -183,32 +232,20 @@ export default async function handler(req, res) {
     return res.status(200).json({ ok: true, config: { enabledGames, minBet: b.minBet, maxBet: b.maxBet, winRatePct: b.winRatePct }, brandTitle: b.brandTitle });
   }
 
-  // Helper to check game enabled + valid bet
-  function checkPlayable(gameKey, rawBet) {
-    if (!enabledGames[gameKey]) return { ok: false, error: "🔴 This game is currently turned OFF by Admin." };
-    const bet = Number(parseFloat(rawBet).toFixed(2));
-    if (isNaN(bet) || bet < minBet || bet > maxBet) return { ok: false, error: `Allowed bet: ₹${minBet} – ₹${maxBet}` };
-    if (p.balance < bet) return { ok: false, error: `Insufficient balance (₹${p.balance}). Top up in Telegram Bot!` };
-    return { ok: true, bet };
-  }
-
-  // ---- 3. AVIATOR CRASH (SERVER-SIDE CRASH POINT + TIMING VALIDATION) ----
+  // ---- 3. AVIATOR CRASH (FAST ZERO-LAG SYNC) ----
   if (action === "aviator_start") {
     const chk = checkPlayable("aviator", body.bet);
     if (!chk.ok) return res.status(200).json(chk);
 
-    // Weighted crash point guided by Admin winRatePct
     const luck = Math.random() * 100;
-    let crashPoint = 1.05;
-    if (luck > winRatePct + 25) {
-      crashPoint = Number((1.02 + Math.random() * 0.45).toFixed(2));
-    } else if (luck > winRatePct) {
-      crashPoint = Number((1.4 + Math.random() * 1.1).toFixed(2));
-    } else {
+    let crashPoint = 1.15;
+    if (luck > winRatePct + 25) crashPoint = Number((1.05 + Math.random() * 0.45).toFixed(2));
+    else if (luck > winRatePct) crashPoint = Number((1.45 + Math.random() * 1.15).toFixed(2));
+    else {
       const r = Math.random();
-      if (r > 0.88) crashPoint = Number((6.0 + Math.random() * 12.0).toFixed(2));
-      else if (r > 0.55) crashPoint = Number((2.5 + Math.random() * 3.5).toFixed(2));
-      else crashPoint = Number((1.6 + Math.random() * 1.4).toFixed(2));
+      if (r > 0.88) crashPoint = Number((6.5 + Math.random() * 12.0).toFixed(2));
+      else if (r > 0.55) crashPoint = Number((2.6 + Math.random() * 3.8).toFixed(2));
+      else crashPoint = Number((1.7 + Math.random() * 1.4).toFixed(2));
     }
 
     const roundId = "AV_" + Date.now();
@@ -246,7 +283,6 @@ export default async function handler(req, res) {
       return res.status(200).json({ ok: true, crashed: false, liveMult });
     }
 
-    // Cash Out safely before crashPoint!
     const safeMult = Math.max(1.05, Math.min(liveMult, Number(body.clientMult || liveMult)));
     const won = Number((g.bet * safeMult).toFixed(2));
     g.status = "CASHED";
@@ -263,12 +299,12 @@ export default async function handler(req, res) {
     return res.status(200).json({ ok: true, crashed: false, cashed: true, mult: safeMult, won, crashPoint: g.crashPoint, balance: p.balance, history: p.history.slice(0, 15) });
   }
 
-  // ---- 4. MINES 5x5 NEON GRID (3, 5, OR 10 BOMBS) ----
+  // ---- 4. MINES 5x5 ----
   if (action === "mines_start") {
     const chk = checkPlayable("mines", body.bet);
     if (!chk.ok) return res.status(200).json(chk);
 
-    const bombCount = [3, 5, 10].includes(Number(body.bombs)) ? Number(body.bombs) : 3;
+    const bombCount = [1, 3, 5, 10].includes(Number(body.bombs)) ? Number(body.bombs) : 3;
     const bombs = [];
     while (bombs.length < bombCount) {
       const idx = Math.floor(Math.random() * 25);
@@ -282,20 +318,18 @@ export default async function handler(req, res) {
       fb(`${basePath}/playersMap/${uid}`, "PUT", p),
       fb(`${basePath}/miniGames/${uid}_mines`, "PUT", { bet: chk.bet, bombCount, bombs, opened: [], status: "ACTIVE" })
     ]);
-
     return res.status(200).json({ ok: true, balance: p.balance, bombCount, nextMult: calcMinesMultiplier(1, bombCount) });
   }
 
   if (action === "mines_tap") {
     const g = await fb(`${basePath}/miniGames/${uid}_mines`, "GET");
-    if (!g || g.status !== "ACTIVE") return res.status(200).json({ ok: false, error: "Start a Mines round first!" });
-
+    if (!g || g.status !== "ACTIVE") return res.status(200).json({ ok: false, error: "Start Mines first!" });
     const idx = parseInt(body.idx, 10);
     if (isNaN(idx) || idx < 0 || idx > 24) return res.status(200).json({ ok: false, error: "Invalid tile" });
 
     const opened = toArr(g.opened).map(Number);
     const bombs = toArr(g.bombs).map(Number);
-    if (opened.includes(idx)) return res.status(200).json({ ok: false, error: "Tile already opened" });
+    if (opened.includes(idx)) return res.status(200).json({ ok: false, error: "Already opened" });
 
     if (bombs.includes(idx)) {
       g.status = "BOOM";
@@ -320,11 +354,11 @@ export default async function handler(req, res) {
 
   if (action === "mines_cashout") {
     const g = await fb(`${basePath}/miniGames/${uid}_mines`, "GET");
-    if (!g || g.status !== "ACTIVE") return res.status(200).json({ ok: false, error: "No active Mines round!" });
+    if (!g || g.status !== "ACTIVE") return res.status(200).json({ ok: false, error: "No active round!" });
     const opened = toArr(g.opened).map(Number);
     const bombs = toArr(g.bombs).map(Number);
-
     g.status = "CASHED";
+
     let won = g.bet;
     let mult = 1.0;
     if (opened.length > 0) {
@@ -345,15 +379,14 @@ export default async function handler(req, res) {
     return res.status(200).json({ ok: true, won, mult, bombs, balance: p.balance, history: p.history.slice(0, 15) });
   }
 
-  // ---- 5. CHICKEN ROAD 6-LANE ARCADE ----
+  // ---- 5. CHICKEN ROAD ----
   if (action === "chicken_start") {
     const chk = checkPlayable("chicken", body.bet);
     if (!chk.ok) return res.status(200).json(chk);
 
-    // Weighted crash lane based on winRatePct
     let hitLane = 7;
     for (let lane = 1; lane <= 6; lane++) {
-      const failChance = (100 - winRatePct) * 0.0065 + lane * 0.035;
+      const failChance = (100 - winRatePct) * 0.0062 + lane * 0.032;
       if (Math.random() < failChance) { hitLane = lane; break; }
     }
 
@@ -392,7 +425,7 @@ export default async function handler(req, res) {
       p.balance = Number((p.balance + currentWin).toFixed(2));
       p.totalWon = Number((numOrDef(p.totalWon, 0) + currentWin).toFixed(2));
       p.gamesWon = numOrDef(p.gamesWon, 0) + 1;
-      addHist(p, `🐔 Chicken Road Cleared (8.8x): +₹${currentWin}`);
+      addHist(p, `🐔 Chicken Cleared (8.8x): +₹${currentWin}`);
       await Promise.all([
         fb(`${basePath}/miniGames/${uid}_chicken`, "PUT", g),
         fb(`${basePath}/playersMap/${uid}`, "PUT", p)
@@ -406,7 +439,7 @@ export default async function handler(req, res) {
 
   if (action === "chicken_cashout") {
     const g = await fb(`${basePath}/miniGames/${uid}_chicken`, "GET");
-    if (!g || g.status !== "ACTIVE") return res.status(200).json({ ok: false, error: "No active Chicken game!" });
+    if (!g || g.status !== "ACTIVE") return res.status(200).json({ ok: false, error: "No active round!" });
     g.status = "CASHED";
     const lane = numOrDef(g.lane, 0);
     const mult = CHICKEN_MULTS[Math.min(lane, 6)];
@@ -426,20 +459,18 @@ export default async function handler(req, res) {
     return res.status(200).json({ ok: true, won, mult, balance: p.balance, history: p.history.slice(0, 15) });
   }
 
-  // ---- 6. COLOR WHEEL (RED 1.9x / BLACK 1.9x / GREEN 8x) ----
+  // ---- 6. COLOR ROULETTE ----
   if (action === "color_spin") {
     const chk = checkPlayable("color", body.bet);
     if (!chk.ok) return res.status(200).json(chk);
 
     const pick = String(body.pick || "RED").toUpperCase();
-    if (!["RED", "BLACK", "GREEN"].includes(pick)) return res.status(200).json({ ok: false, error: "Pick RED, BLACK or GREEN" });
+    if (!["RED", "BLACK", "GREEN"].includes(pick)) return res.status(200).json({ ok: false, error: "Invalid pick" });
 
-    // Guided by Admin winRatePct
     let landed = "RED";
     const wantsWin = Math.random() * 100 < (pick === "GREEN" ? winRatePct * 0.22 : winRatePct);
-    if (wantsWin) {
-      landed = pick;
-    } else {
+    if (wantsWin) landed = pick;
+    else {
       const others = ["RED", "BLACK", "GREEN"].filter((c) => c !== pick);
       landed = Math.random() < 0.88 ? (others.includes("RED") ? "RED" : "BLACK") : others[others.length - 1];
     }
@@ -470,23 +501,11 @@ export default async function handler(req, res) {
 
     let r1, r2, r3, mult = 0;
     const roll = Math.random() * 100;
-    if (roll < winRatePct * 0.14) {
-      r1 = r2 = r3 = "7️⃣"; mult = 10;
-    } else if (roll < winRatePct * 0.35) {
-      r1 = r2 = r3 = "💎"; mult = 5;
-    } else if (roll < winRatePct * 0.7) {
-      const s = SLOT_SYMBOLS[Math.floor(Math.random() * 3)];
-      r1 = r2 = r3 = s; mult = 2.5;
-    } else if (roll < winRatePct) {
-      const s = SLOT_SYMBOLS[Math.floor(Math.random() * 4)];
-      const other = SLOT_SYMBOLS[(SLOT_SYMBOLS.indexOf(s) + 1) % 4];
-      r1 = s; r2 = s; r3 = other; mult = 1.4;
-    } else {
-      r1 = SLOT_SYMBOLS[Math.floor(Math.random() * 5)];
-      r2 = SLOT_SYMBOLS[(SLOT_SYMBOLS.indexOf(r1) + 1) % 5];
-      r3 = SLOT_SYMBOLS[(SLOT_SYMBOLS.indexOf(r2) + 1) % 5];
-      mult = 0;
-    }
+    if (roll < winRatePct * 0.14) { r1 = r2 = r3 = "7️⃣"; mult = 10; }
+    else if (roll < winRatePct * 0.35) { r1 = r2 = r3 = "💎"; mult = 5; }
+    else if (roll < winRatePct * 0.7) { const s = SLOT_SYMBOLS[Math.floor(Math.random() * 3)]; r1 = r2 = r3 = s; mult = 2.5; }
+    else if (roll < winRatePct) { const s = SLOT_SYMBOLS[Math.floor(Math.random() * 4)]; const o = SLOT_SYMBOLS[(SLOT_SYMBOLS.indexOf(s) + 1) % 4]; r1 = s; r2 = s; r3 = o; mult = 1.4; }
+    else { r1 = SLOT_SYMBOLS[Math.floor(Math.random() * 5)]; r2 = SLOT_SYMBOLS[(SLOT_SYMBOLS.indexOf(r1) + 1) % 5]; r3 = SLOT_SYMBOLS[(SLOT_SYMBOLS.indexOf(r2) + 1) % 5]; mult = 0; }
 
     const winAmt = mult > 0 ? Number((chk.bet * mult).toFixed(2)) : 0;
     p.balance = Number((p.balance - chk.bet + winAmt).toFixed(2));
@@ -502,6 +521,270 @@ export default async function handler(req, res) {
 
     await fb(`${basePath}/playersMap/${uid}`, "PUT", p);
     return res.status(200).json({ ok: true, reels: [r1, r2, r3], mult, winAmt, balance: p.balance, history: p.history.slice(0, 15) });
+  }
+
+  // ---- 8. NEW GAME: NEON PLINKO (8-ROW PYRAMID -> 9 BUCKETS) ----
+  if (action === "plinko_drop") {
+    const chk = checkPlayable("plinko", body.bet);
+    if (!chk.ok) return res.status(200).json(chk);
+
+    // Weighted landing bucket guided by Admin winRatePct
+    const wantsGood = Math.random() * 100 < winRatePct;
+    let bucketIdx = 4; // center 0.3x
+    if (wantsGood) {
+      const r = Math.random();
+      if (r < 0.08) bucketIdx = Math.random() < 0.5 ? 0 : 8;       // 8.0x Jackpot edges!
+      else if (r < 0.34) bucketIdx = Math.random() < 0.5 ? 1 : 7;  // 3.0x
+      else bucketIdx = Math.random() < 0.5 ? 2 : 6;                // 1.5x
+    } else {
+      const r = Math.random();
+      if (r < 0.45) bucketIdx = 4;                                 // 0.3x
+      else bucketIdx = Math.random() < 0.5 ? 3 : 5;                // 0.7x
+    }
+
+    // Build authentic 8-step L/R peg bounce sequence summing exactly to bucketIdx!
+    const pathDirs = [];
+    for (let i = 0; i < bucketIdx; i++) pathDirs.push(1);
+    for (let i = bucketIdx; i < 8; i++) pathDirs.push(0);
+    for (let i = pathDirs.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const tmp = pathDirs[i]; pathDirs[i] = pathDirs[j]; pathDirs[j] = tmp;
+    }
+
+    const mult = PLINKO_MULTS[bucketIdx];
+    const winAmt = Number((chk.bet * mult).toFixed(2));
+    p.balance = Number((p.balance - chk.bet + winAmt).toFixed(2));
+    p.gamesPlayed = numOrDef(p.gamesPlayed, 0) + 1;
+    if (winAmt >= chk.bet) {
+      p.totalWon = Number((numOrDef(p.totalWon, 0) + winAmt).toFixed(2));
+      p.gamesWon = numOrDef(p.gamesWon, 0) + 1;
+      addHist(p, `🎯 Plinko (${mult}x): +₹${winAmt}`);
+    } else {
+      p.totalLost = Number((numOrDef(p.totalLost, 0) + (chk.bet - winAmt)).toFixed(2));
+      addHist(p, `🎯 Plinko (${mult}x): ₹${winAmt}`);
+    }
+
+    await fb(`${basePath}/playersMap/${uid}`, "PUT", p);
+    return res.status(200).json({ ok: true, bucketIdx, pathDirs, mult, winAmt, balance: p.balance, history: p.history.slice(0, 15) });
+  }
+
+  // ---- 9. NEW GAME: LUCKY DICE OVER/UNDER SLIDER ----
+  if (action === "dice_slider_roll") {
+    const chk = checkPlayable("dice_slider", body.bet);
+    if (!chk.ok) return res.status(200).json(chk);
+
+    const mode = String(body.mode || "UNDER").toUpperCase() === "OVER" ? "OVER" : "UNDER";
+    const target = Math.min(95, Math.max(5, parseInt(body.target, 10) || 50));
+    const winChance = mode === "UNDER" ? target : 100 - target;
+    const mult = Number((96 / winChance).toFixed(2));
+
+    // Fair roll adjusted gently by admin winRatePct factor
+    const effectiveProb = Math.min(95, Math.max(2, winChance * (winRatePct / 50)));
+    const won = Math.random() * 100 < effectiveProb;
+    let rollVal = 50;
+    if (mode === "UNDER") {
+      rollVal = won ? Number((Math.random() * (target - 0.1)).toFixed(2)) : Number((target + Math.random() * (99.9 - target)).toFixed(2));
+    } else {
+      rollVal = won ? Number((target + 0.1 + Math.random() * (99.8 - target)).toFixed(2)) : Number((Math.random() * target).toFixed(2));
+    }
+
+    const winAmt = won ? Number((chk.bet * mult).toFixed(2)) : 0;
+    p.balance = Number((p.balance - chk.bet + winAmt).toFixed(2));
+    p.gamesPlayed = numOrDef(p.gamesPlayed, 0) + 1;
+    if (won) {
+      p.totalWon = Number((numOrDef(p.totalWon, 0) + winAmt).toFixed(2));
+      p.gamesWon = numOrDef(p.gamesWon, 0) + 1;
+      addHist(p, `🎲 Dice Slider (${rollVal}): +₹${winAmt}`);
+    } else {
+      p.totalLost = Number((numOrDef(p.totalLost, 0) + chk.bet).toFixed(2));
+      addHist(p, `🎲 Dice Slider (${rollVal}): -₹${chk.bet}`);
+    }
+
+    await fb(`${basePath}/playersMap/${uid}`, "PUT", p);
+    return res.status(200).json({ ok: true, rollVal, won, mult, winAmt, balance: p.balance, history: p.history.slice(0, 15) });
+  }
+
+  // ---- 10. LIVE PVP 1v1 MULTIPLAYER ENGINE (OX TIC-TAC-TOE + DICE BATTLE) ----
+  if (action === "pvp_list") {
+    const allRooms = (await fb(`${basePath}/pvpRooms`, "GET")) || {};
+    const now = Date.now();
+    const list = Object.values(allRooms)
+      .filter((r) => r && now - numOrDef(r.createdAt, 0) < 45 * 60 * 1000)
+      .filter((r) => r.status === "WAITING" || (r.status === "ACTIVE" && (String(r.p1Id) === uid || String(r.p2Id) === uid)))
+      .sort((a, x) => numOrDef(x.createdAt, 0) - numOrDef(a.createdAt, 0))
+      .slice(0, 20);
+    return res.status(200).json({ ok: true, rooms: list, balance: p.balance });
+  }
+
+  if (action === "pvp_create") {
+    const game = String(body.game || "ox").toLowerCase() === "dice" ? "dice" : "ox";
+    const chk = checkPlayable(game === "ox" ? "pvp_ox" : "pvp_dice", body.bet);
+    if (!chk.ok) return res.status(200).json(chk);
+
+    const roomId = "PVP" + Math.floor(100000 + Math.random() * 900000);
+    const winPot = Number((chk.bet * 1.9).toFixed(2));
+    p.balance = Number((p.balance - chk.bet).toFixed(2));
+    p.gamesPlayed = numOrDef(p.gamesPlayed, 0) + 1;
+
+    const room = {
+      id: roomId,
+      game,
+      bet: chk.bet,
+      winPot,
+      p1Id: uid,
+      p1Name: p.name,
+      p2Id: "",
+      p2Name: "",
+      status: "WAITING",
+      board: ["", "", "", "", "", "", "", "", ""],
+      turn: "X",
+      createdAt: Date.now()
+    };
+
+    await Promise.all([
+      fb(`${basePath}/playersMap/${uid}`, "PUT", p),
+      fb(`${basePath}/pvpRooms/${roomId}`, "PUT", room)
+    ]);
+    return res.status(200).json({ ok: true, room, balance: p.balance });
+  }
+
+  if (action === "pvp_cancel") {
+    const roomId = String(body.roomId || "");
+    const room = await fb(`${basePath}/pvpRooms/${roomId}`, "GET");
+    if (!room || room.status !== "WAITING") return res.status(200).json({ ok: false, error: "Room already started or closed!" });
+    if (String(room.p1Id) !== uid && !isOwner) return res.status(200).json({ ok: false, error: "Only host can cancel!" });
+
+    room.status = "CANCELLED";
+    const hostP = String(room.p1Id) === uid ? p : (await fb(`${basePath}/playersMap/${room.p1Id}`, "GET"));
+    if (hostP) {
+      hostP.balance = Number((numOrDef(hostP.balance, 0) + room.bet).toFixed(2));
+      addHist(hostP, `🔄 PvP Cancelled (#${roomId}): +₹${room.bet}`);
+      await fb(`${basePath}/playersMap/${room.p1Id}`, "PUT", hostP);
+    }
+    await fb(`${basePath}/pvpRooms/${roomId}`, "PUT", room);
+    return res.status(200).json({ ok: true, balance: String(room.p1Id) === uid ? hostP.balance : p.balance });
+  }
+
+  if (action === "pvp_join") {
+    const roomId = String(body.roomId || "");
+    const room = await fb(`${basePath}/pvpRooms/${roomId}`, "GET");
+    if (!room || room.status !== "WAITING") return res.status(200).json({ ok: false, error: "Room no longer open!" });
+    if (String(room.p1Id) === uid) return res.status(200).json({ ok: false, error: "Cannot join your own room!" });
+    if (p.balance < room.bet) return res.status(200).json({ ok: false, error: `Need ₹${room.bet} to join!` });
+
+    p.balance = Number((p.balance - room.bet).toFixed(2));
+    p.gamesPlayed = numOrDef(p.gamesPlayed, 0) + 1;
+    room.p2Id = uid;
+    room.p2Name = p.name;
+
+    if (room.game === "dice") {
+      // Instant 2-Dice PvP Battle!
+      const d1a = Math.floor(1 + Math.random() * 6), d1b = Math.floor(1 + Math.random() * 6);
+      const d2a = Math.floor(1 + Math.random() * 6), d2b = Math.floor(1 + Math.random() * 6);
+      const s1 = d1a + d1b, s2 = d2a + d2b;
+      room.p1Dice = [d1a, d1b]; room.p2Dice = [d2a, d2b];
+      room.p1Score = s1; room.p2Score = s2;
+      room.status = "ENDED";
+
+      const p1 = (await fb(`${basePath}/playersMap/${room.p1Id}`, "GET")) || { id: room.p1Id, name: room.p1Name, balance: 0, history: [] };
+      if (s1 === s2) {
+        room.winnerId = "DRAW";
+        p1.balance = Number((numOrDef(p1.balance, 0) + room.bet).toFixed(2));
+        p.balance = Number((p.balance + room.bet).toFixed(2));
+        addHist(p1, `🎲 PvP Dice Draw (${s1}-${s2}): Refunded ₹${room.bet}`);
+        addHist(p, `🎲 PvP Dice Draw (${s1}-${s2}): Refunded ₹${room.bet}`);
+      } else {
+        const p1Won = s1 > s2;
+        room.winnerId = p1Won ? String(room.p1Id) : uid;
+        room.winnerName = p1Won ? room.p1Name : p.name;
+        const winP = p1Won ? p1 : p;
+        const loseP = p1Won ? p : p1;
+        winP.balance = Number((numOrDef(winP.balance, 0) + room.winPot).toFixed(2));
+        winP.totalWon = Number((numOrDef(winP.totalWon, 0) + room.winPot).toFixed(2));
+        winP.gamesWon = numOrDef(winP.gamesWon, 0) + 1;
+        loseP.totalLost = Number((numOrDef(loseP.totalLost, 0) + room.bet).toFixed(2));
+        addHist(winP, `🎲 Won PvP Dice (${s1}v${s2}): +₹${room.winPot}`);
+        addHist(loseP, `🎲 Lost PvP Dice (${s1}v${s2}): -₹${room.bet}`);
+      }
+
+      await Promise.all([
+        fb(`${basePath}/playersMap/${room.p1Id}`, "PUT", p1),
+        fb(`${basePath}/playersMap/${uid}`, "PUT", p),
+        fb(`${basePath}/pvpRooms/${roomId}`, "PUT", room)
+      ]);
+      return res.status(200).json({ ok: true, room, balance: p.balance, history: p.history.slice(0, 15) });
+    }
+
+    // PvP Tic-Tac-Toe starts LIVE!
+    room.status = "ACTIVE";
+    room.board = ["", "", "", "", "", "", "", "", ""];
+    room.turn = "X";
+    await Promise.all([
+      fb(`${basePath}/playersMap/${uid}`, "PUT", p),
+      fb(`${basePath}/pvpRooms/${roomId}`, "PUT", room)
+    ]);
+    return res.status(200).json({ ok: true, room, balance: p.balance });
+  }
+
+  if (action === "pvp_state") {
+    const roomId = String(body.roomId || "");
+    const room = await fb(`${basePath}/pvpRooms/${roomId}`, "GET");
+    if (!room) return res.status(200).json({ ok: false, error: "Room not found" });
+    room.board = normalizeOxBoard(room.board);
+    return res.status(200).json({ ok: true, room, balance: p.balance, history: p.history.slice(0, 15) });
+  }
+
+  if (action === "pvp_ox_move") {
+    const roomId = String(body.roomId || "");
+    const idx = parseInt(body.idx, 10);
+    const room = await fb(`${basePath}/pvpRooms/${roomId}`, "GET");
+    if (!room || room.status !== "ACTIVE") return res.status(200).json({ ok: false, error: "Match ended!" });
+    const expected = room.turn === "X" ? String(room.p1Id) : String(room.p2Id);
+    if (uid !== expected) return res.status(200).json({ ok: false, error: "Wait for opponent's turn!" });
+
+    const board = normalizeOxBoard(room.board);
+    if (isNaN(idx) || idx < 0 || idx > 8 || board[idx] !== "") return res.status(200).json({ ok: false, error: "Cell taken!" });
+
+    board[idx] = room.turn;
+    room.board = board;
+    const winMark = checkOxWin(board);
+
+    if (winMark) {
+      room.status = "ENDED";
+      const p1 = String(room.p1Id) === uid ? p : (await fb(`${basePath}/playersMap/${room.p1Id}`, "GET")) || { id: room.p1Id, name: room.p1Name, balance: 0, history: [] };
+      const p2 = String(room.p2Id) === uid ? p : (await fb(`${basePath}/playersMap/${room.p2Id}`, "GET")) || { id: room.p2Id, name: room.p2Name, balance: 0, history: [] };
+
+      if (winMark === "DRAW") {
+        room.winnerId = "DRAW";
+        p1.balance = Number((numOrDef(p1.balance, 0) + room.bet).toFixed(2));
+        p2.balance = Number((numOrDef(p2.balance, 0) + room.bet).toFixed(2));
+        addHist(p1, `❌⭕ PvP OX Draw: Refunded ₹${room.bet}`);
+        addHist(p2, `❌⭕ PvP OX Draw: Refunded ₹${room.bet}`);
+      } else {
+        const winP = winMark === "X" ? p1 : p2;
+        const loseP = winMark === "X" ? p2 : p1;
+        room.winnerId = String(winP.id);
+        room.winnerName = winP.name;
+        winP.balance = Number((numOrDef(winP.balance, 0) + room.winPot).toFixed(2));
+        winP.totalWon = Number((numOrDef(winP.totalWon, 0) + room.winPot).toFixed(2));
+        winP.gamesWon = numOrDef(winP.gamesWon, 0) + 1;
+        loseP.totalLost = Number((numOrDef(loseP.totalLost, 0) + room.bet).toFixed(2));
+        addHist(winP, `❌⭕ Won PvP OX: +₹${room.winPot}`);
+        addHist(loseP, `❌⭕ Lost PvP OX: -₹${room.bet}`);
+      }
+
+      await Promise.all([
+        fb(`${basePath}/playersMap/${p1.id}`, "PUT", p1),
+        fb(`${basePath}/playersMap/${p2.id}`, "PUT", p2),
+        fb(`${basePath}/pvpRooms/${roomId}`, "PUT", room)
+      ]);
+      const myBal = String(p1.id) === uid ? p1.balance : p2.balance;
+      return res.status(200).json({ ok: true, room, balance: myBal, history: (String(p1.id) === uid ? p1.history : p2.history).slice(0, 15) });
+    }
+
+    room.turn = room.turn === "X" ? "O" : "X";
+    await fb(`${basePath}/pvpRooms/${roomId}`, "PUT", room);
+    return res.status(200).json({ ok: true, room, balance: p.balance });
   }
 
   return res.status(200).json({ ok: false, error: "Unknown action" });
