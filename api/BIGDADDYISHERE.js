@@ -3,13 +3,13 @@
 // Setup Link : https://kumartelegrambot.vercel.app/api/BIGDADDYISHERE
 // Direct URL : https://kumartelegrambot.vercel.app/api/BIGDADDYISHERE?token=BOT_TOKEN&admin=ADMIN_ID
 //
-// FEATURES (100% COMPLETE • ZERO BUGS • SINGLE FILE):
-// 1. Direct Browser Setup UI + Direct URL Auto-Start (No Maker Bot needed!)
+// FEATURES (100% PURE ENGLISH • COMPLETE • ZERO BUGS • SINGLE FILE):
+// 1. Direct Browser Setup UI + Direct URL Auto-Start (No Maker Bot needed)
 // 2. Unlimited Public (@channel) & Private (-100... + Invite Link) Channels
-// 3. Custom Claim Button Name (e.g. "🔑 Get Key", "🎁 Claim Now", etc.)
-// 4. Live Strict Verification: Checks every channel live; blocks if not joined!
-// 5. Mode 1 — Hide After Join: Once joined, pressing /start again does NOTHING!
-// 6. Mode 2 — Auto-Delete Old /start: Deletes previous channel msg & sends new!
+// 3. Custom Claim Button Label (e.g., "🔑 Get Key", "🎁 Claim Now", etc.)
+// 4. Live Strict Verification: Checks every channel live; blocks if not joined
+// 5. Mode 1 — Hide After Join: Once joined, pressing /start again stays silent
+// 6. Mode 2 — Auto-Delete Old /start: Deletes previous channel msg & sends new
 // 7. Full Custom Texts & Photos (Join Message, Not-Joined Alert, Reward/Key Msg)
 // 8. Multi-Admin System (Add / Remove / List Admins) + Broadcast + Live Stats
 // ============================================================================
@@ -218,7 +218,6 @@ async function getMissingChannels(token, b, uid) {
             (st === "restricted" && r.result.is_member === true);
           return { ch, joined: ok };
         }
-        // If Telegram API couldn't verify (e.g. bot not admin in channel), treat as not joined so user still sees link
         return { ch, joined: false };
       } catch (e) {
         return { ch, joined: false };
@@ -251,7 +250,6 @@ function buildChannelJoinInlineKb(b, channelList) {
   }
   if (row.length > 0) rows.push(row);
 
-  // Custom Claim / Get Key button at the bottom!
   const claimBtnLabel = b.claimButtonText || "🔑 Get Key";
   rows.push([{ text: claimBtnLabel, callback_data: "CLAIM_CHECK" }]);
 
@@ -262,7 +260,7 @@ async function sendJoinGateMessage(botId, b, p, cUid, cName, overrideChannels = 
   const token = b.token;
   const chs = overrideChannels || toArr(b.channels);
 
-  // Mode 2: Auto-Delete Old /start Channel Message before sending fresh one!
+  // Mode 2: Auto-Delete Old /start Channel Message before sending a fresh one
   if (b.autoDeleteOld !== false && p.lastJoinMsgId) {
     await deleteMsgSafe(token, cUid, p.lastJoinMsgId);
     p.lastJoinMsgId = 0;
@@ -305,7 +303,7 @@ function buildAdminKeyboard(b) {
       [{ text: "➕ Add Public Channel" }, { text: "🔒 Add Private Channel" }],
       [{ text: `📋 Channels List (${chCount})` }, { text: "🗑️ Remove Channel" }],
       [{ text: "🏷️ Edit Claim Button" }, { text: "🔑 Edit Reward / Key Msg" }],
-      [{ text: "✏️ Edit Welcome & Photo" }, { text: "⚠️ Edit Not-Joined Text" }],
+      [{ text: "✏️ Edit Welcome & Photo" }, { text: "⚠️ Edit Not-Joined Alert" }],
       [
         { text: `🙈 Hide After Join: ${hideOn ? "ON 🟢" : "OFF 🔴"}` },
         { text: `🧹 Auto-Delete Old: ${delOn ? "ON 🟢" : "OFF 🔴"}` }
@@ -355,7 +353,7 @@ async function setupAndLaunchBot(host, rawToken, rawAdminId) {
     return { ok: false, error: meRes?.description || "Invalid or revoked Bot Token!" };
   }
   if (!whRes || !whRes.ok) {
-    return { ok: false, error: "Webhook setup failed: " + (whRes?.description || "Unknown") };
+    return { ok: false, error: "Webhook setup failed: " + (whRes?.description || "Unknown error") };
   }
 
   const bId = String(meRes.result.id);
@@ -377,10 +375,10 @@ async function setupAndLaunchBot(host, rawToken, rawAdminId) {
     welcomePhoto: keep ? String(keep.welcomePhoto || "") : "",
     notJoinedText: keep && keep.notJoinedText
       ? keep.notJoinedText
-      : "❌ Channel join nahi kela! Pahile sagle channels join kara aani parat button daba.",
+      : "❌ You have not joined all required channels yet! Please join every channel and tap the button again.",
     successText: keep && keep.successText
       ? keep.successText
-      : "✅ <b>VERIFIED SUCCESSFULLY!</b>\n━━━━━━━━━━━━━━━━━━━━\n🎉 Thanks for joining all channels!\n🔑 <b>Your Key:</b> <code>SET-YOUR-KEY-IN-ADMIN</code>",
+      : "✅ <b>VERIFIED SUCCESSFULLY!</b>\n━━━━━━━━━━━━━━━━━━━━\n🎉 Thank you for joining all channels!\n🔑 <b>Your Key:</b> <code>SET-YOUR-KEY-IN-ADMIN</code>",
     successPhoto: keep ? String(keep.successPhoto || "") : "",
     successBtnText: keep ? String(keep.successBtnText || "") : "",
     successBtnUrl: keep ? String(keep.successBtnUrl || "") : "",
@@ -402,7 +400,7 @@ async function setupAndLaunchBot(host, rawToken, rawAdminId) {
         `👑 <b>Main Admin:</b> <code>${owner}</code>\n` +
         `📢 <b>Channels:</b> <code>${cfg.channels.length}</code>\n` +
         `🏷️ <b>Claim Button:</b> <code>${escHtml(cfg.claimButtonText)}</code>\n\n` +
-        `👇 Send <b>/admin</b> to add Channels, edit Claim Button, set Hide/Delete Modes & Add Admins!`,
+        `👇 Send <b>/admin</b> to add Channels, customize the Claim Button, toggle Hide/Delete Modes, and manage Admins.`,
       buildAdminKeyboard(cfg),
       TG_EFFECTS.PARTY
     )
@@ -473,7 +471,7 @@ function renderSetupPageHtml(host, autoResult = null) {
       const adminId = document.getElementById('adm').value.trim();
       const btn = document.getElementById('goBtn');
       const out = document.getElementById('out');
-      if (!token) { out.innerHTML = '<div class="res err">Please enter Bot Token!</div>'; return; }
+      if (!token) { out.innerHTML = '<div class="res err">Please enter your Bot Token!</div>'; return; }
       btn.disabled = true; btn.textContent = '⏳ Connecting to Telegram...';
       try {
         const res = await fetch('/api/BIGDADDYISHERE', {
@@ -485,7 +483,7 @@ function renderSetupPageHtml(host, autoResult = null) {
         if (d.ok) {
           out.innerHTML = '<div class="res ok"><b>✅ BOT STARTED 24/7!</b><br>Bot: <b>@' + d.username + '</b><br>Admin ID: <code>' + d.owner + '</code><br><a class="open-tg" href="https://t.me/' + d.username + '" target="_blank">🚀 Open @' + d.username + ' &amp; Send /admin</a></div>';
         } else {
-          out.innerHTML = '<div class="res err"><b>❌ Error:</b> ' + (d.error || 'Failed') + '</div>';
+          out.innerHTML = '<div class="res err"><b>❌ Error:</b> ' + (d.error || 'Failed to launch bot') + '</div>';
         }
       } catch (e) {
         out.innerHTML = '<div class="res err">❌ Network error: ' + e.message + '</div>';
@@ -536,7 +534,7 @@ export default async function handler(req, res) {
   const botId = req.query?.botId ? String(req.query.botId).trim() : "";
 
   // --------------------------------------------------------------------------
-  // B. POST SETUP API (FROM WEB UI OR OPTIONAL EXTERNAL CALL)
+  // B. POST SETUP API (FROM WEB UI OR EXTERNAL CALL)
   // --------------------------------------------------------------------------
   if (!botId && (body.action === "setup_bot" || body.action === "connect_bot")) {
     const result = await setupAndLaunchBot(host, body.token, body.adminId || body.owner || DEFAULT_MASTER_ADMIN);
@@ -590,22 +588,20 @@ export default async function handler(req, res) {
         const missing = await getMissingChannels(token, b, cUid);
 
         if (missing.length > 0) {
-          // User did NOT join all channels!
           const notJoinedPopup = applyTags(
-            b.notJoinedText || "❌ Channel join nahi kela! Pahile sagle channels join kara.",
+            b.notJoinedText || "❌ You have not joined all required channels yet! Please join every channel first.",
             { name: cName, count: String(missing.length) }
           ).slice(0, 195);
 
           await answerCb(token, cbId, notJoinedPopup, true);
 
-          // If autoDeleteOld is ON, refresh the join card cleanly with remaining channels!
           if (b.autoDeleteOld !== false) {
             await sendJoinGateMessage(botId, b, p, cUid, cName, missing);
           }
           return res.status(200).send("NOT_JOINED");
         }
 
-        // ALL CHANNELS JOINED LIVE!
+        // All channels joined live
         const firstTimeClaim = !p.verified;
         p.verified = true;
         p.verifiedAt = Date.now();
@@ -613,16 +609,15 @@ export default async function handler(req, res) {
           b.totalVerified = Number(b.totalVerified || 0) + 1;
         }
 
-        await answerCb(token, cbId, "✅ Verified!", false);
+        await answerCb(token, cbId, "✅ Verified successfully!", false);
 
-        // Clean up join message if autoDeleteOld is ON
         if (b.autoDeleteOld !== false && p.lastJoinMsgId) {
           await deleteMsgSafe(token, cUid, p.lastJoinMsgId);
           p.lastJoinMsgId = 0;
         }
 
         const rewardHtml = applyTags(
-          b.successText || "✅ <b>VERIFIED SUCCESSFULLY!</b>\nThanks for joining all channels!",
+          b.successText || "✅ <b>VERIFIED SUCCESSFULLY!</b>\nThank you for joining all channels!",
           { name: escHtml(cName), userid: cUid, bot: "@" + escHtml(b.username || "Bot") }
         );
         const rewardKb =
@@ -676,7 +671,7 @@ export default async function handler(req, res) {
             `🙈 <b>Hide After Join:</b> ${freshB.hideAfterJoin ? "🟢 ON (Silent after join)" : "🔴 OFF"}\n` +
             `🧹 <b>Auto-Delete Old /start:</b> ${freshB.autoDeleteOld !== false ? "🟢 ON" : "🔴 OFF"}\n` +
             `👥 <b>Extra Admins:</b> <code>${toArr(freshB.admins).length}</code>\n\n` +
-            `👇 <b>Customize everything below:</b>`,
+            `👇 <b>Customize your bot settings below:</b>`,
           buildAdminKeyboard(freshB),
           TG_EFFECTS.FIRE
         )
@@ -684,7 +679,7 @@ export default async function handler(req, res) {
       return res.status(200).send("OK");
     }
 
-    // ---- USER `/start` HANDLER (SUPPORTS HIDE MODE + AUTO-DELETE OLD MODE!) ----
+    // ---- USER `/start` HANDLER (HIDE MODE + AUTO-DELETE OLD MODE) ----
     if (text.startsWith("/start")) {
       p.state = "IDLE";
       const chs = toArr(b.channels);
@@ -695,24 +690,23 @@ export default async function handler(req, res) {
           token,
           cUid,
           isAdm
-            ? `👋 <b>Bot is Ready!</b>\nNo channels added yet. Send <b>/admin</b> to add your channels & customize everything!`
+            ? `👋 <b>Bot is Ready!</b>\nNo channels have been added yet. Send <b>/admin</b> to add channels and configure settings.`
             : `👋 <b>Welcome, ${escHtml(cName)}!</b>`
         );
         return res.status(200).send("OK");
       }
 
-      // MODE 1: HIDE AFTER JOIN (Once joined all channels, pressing /start again does NOTHING!)
+      // Mode 1: Hide After Join (Silent if user has already joined all channels)
       if (b.hideAfterJoin && !isAdm) {
         const missing = await getMissingChannels(token, b, cUid);
         if (missing.length === 0) {
           p.verified = true;
           await saveUser(botId, cUid, p);
-          // Completely silent — nothing happens on /start!
           return res.status(200).send("HIDDEN_SILENT");
         }
       }
 
-      // MODE 2 (Auto-Delete Old + Send Fresh New Channel Message) runs inside sendJoinGateMessage!
+      // Mode 2: Auto-Delete Old /start message & send fresh channel list
       await sendJoinGateMessage(botId, b, p, cUid, cName, chs);
       return res.status(200).send("START_OK");
     }
@@ -729,7 +723,7 @@ export default async function handler(req, res) {
       if (text === "🔄 Reset My Verified") {
         p.verified = false;
         p.lastJoinMsgId = 0;
-        await Promise.all([saveUser(botId, cUid, p), sendMsg(token, cUid, `🔄 Your test verified status has been reset!`, buildAdminKeyboard(b))]);
+        await Promise.all([saveUser(botId, cUid, p), sendMsg(token, cUid, `🔄 Your test verification status has been reset.`, buildAdminKeyboard(b))]);
         return res.status(200).send("OK");
       }
 
@@ -740,7 +734,7 @@ export default async function handler(req, res) {
           sendMsg(
             token,
             cUid,
-            `📢 <b>ADD PUBLIC CHANNEL</b>\n⚠️ <i>Make sure @${escHtml(b.username)} is Admin in the channel!</i>\n\n👇 Send <code>@username</code> OR <code>@username | Custom Button Name</code>:\n• Example: <code>@mychannel | 🔥 Join Main Channel</code>`,
+            `📢 <b>ADD PUBLIC CHANNEL</b>\n⚠️ <i>Make sure @${escHtml(b.username)} is an Admin in the channel.</i>\n\n👇 Send <code>@username</code> OR <code>@username | Custom Button Name</code>:\n• Example: <code>@mychannel | 🔥 Join Main Channel</code>`,
             buildCancelKb()
           )
         ]);
@@ -754,7 +748,7 @@ export default async function handler(req, res) {
           sendMsg(
             token,
             cUid,
-            `🔒 <b>ADD PRIVATE CHANNEL (STEP 1 OF 2)</b>\n⚠️ <i>Make sure @${escHtml(b.username)} is Admin in the private channel!</i>\n\n👇 Send Private Channel Chat ID (e.g. <code>-1001234567890</code>):`,
+            `🔒 <b>ADD PRIVATE CHANNEL (STEP 1 OF 2)</b>\n⚠️ <i>Make sure @${escHtml(b.username)} is an Admin in the private channel.</i>\n\n👇 Send the Private Channel Chat ID (e.g., <code>-1001234567890</code>):`,
             buildCancelKb()
           )
         ]);
@@ -772,7 +766,7 @@ export default async function handler(req, res) {
 
       if (text === "🗑️ Remove Channel") {
         const chs = toArr(b.channels);
-        if (chs.length === 0) { await sendMsg(token, cUid, `📭 No channels to remove!`, buildAdminKeyboard(b)); return res.status(200).send("OK"); }
+        if (chs.length === 0) { await sendMsg(token, cUid, `📭 No channels to remove.`, buildAdminKeyboard(b)); return res.status(200).send("OK"); }
         p.state = "ADM_REM_CH";
         let sb = `🗑️ <b>SEND CHANNEL NUMBER OR <code>ALL</code> TO CLEAR:</b>\n━━━━━━━━━━━━━━━━━━━━\n`;
         chs.forEach((c, i) => { sb += `<b>${i + 1}.</b> ${escHtml(c.title)} (<code>${escHtml(c.chatId)}</code>)\n`; });
@@ -787,7 +781,7 @@ export default async function handler(req, res) {
           sendMsg(
             token,
             cUid,
-            `🏷️ <b>EDIT CLAIM / VERIFY BUTTON NAME</b>\nCurrent: <code>${escHtml(b.claimButtonText)}</code>\n\n👇 Send new Button Name (e.g. <code>🔑 Get Key</code>, <code>🎁 Claim Reward</code>, <code>✅ Joined</code>):`,
+            `🏷️ <b>EDIT CLAIM / VERIFY BUTTON NAME</b>\nCurrent: <code>${escHtml(b.claimButtonText)}</code>\n\n👇 Send the new button text (e.g., <code>🔑 Get Key</code>, <code>🎁 Claim Reward</code>, <code>✅ Verify</code>):`,
             buildCancelKb()
           )
         ]);
@@ -802,9 +796,9 @@ export default async function handler(req, res) {
             token,
             cUid,
             `🔑 <b>EDIT REWARD / KEY MESSAGE (AFTER JOIN)</b>\n` +
-              `• Send your new HTML Text (supports <code>{name}</code>, <code>{userid}</code>)\n` +
-              `• You can also attach a <b>Photo + Caption</b>!\n` +
-              `• Optional: Add a clickable button on the last line like:\n<code>BTN: Open Link | https://example.com</code>`,
+              `• Send your new HTML message (supports <code>{name}</code>, <code>{userid}</code>)\n` +
+              `• You can also attach a <b>Photo + Caption</b>\n` +
+              `• Optional: Add a clickable link button on the last line like:\n<code>BTN: Open Link | https://example.com</code>`,
             buildCancelKb()
           )
         ]);
@@ -820,28 +814,27 @@ export default async function handler(req, res) {
             cUid,
             `✏️ <b>EDIT WELCOME / CHANNEL JOIN MESSAGE</b>\n` +
               `Tags: <code>{name}</code> <code>{userid}</code> <code>{count}</code> <code>{claim_btn}</code>\n\n` +
-              `👇 Send new Text OR send a <b>Photo with Caption</b> (or type <code>RESET</code>):`,
+              `👇 Send new text OR a <b>Photo with Caption</b> (or type <code>RESET</code>):`,
             buildCancelKb()
           )
         ]);
         return res.status(200).send("OK");
       }
 
-      if (text === "⚠️ Edit Not-Joined Text") {
+      if (text === "⚠️ Edit Not-Joined Alert" || text === "⚠️ Edit Not-Joined Text") {
         p.state = "ADM_EDIT_NOTJOINED";
         await Promise.all([
           saveUser(botId, cUid, p),
           sendMsg(
             token,
             cUid,
-            `⚠️ <b>EDIT NOT-JOINED ALERT POPUP</b>\nCurrent: <code>${escHtml(b.notJoinedText)}</code>\n\n👇 Send new alert text shown when user clicks Claim without joining:`,
+            `⚠️ <b>EDIT NOT-JOINED ALERT POPUP</b>\nCurrent: <code>${escHtml(b.notJoinedText)}</code>\n\n👇 Send the new alert text shown when a user clicks the claim button without joining:`,
             buildCancelKb()
           )
         ]);
         return res.status(200).send("OK");
       }
 
-      // ---- TOGGLE MODE 1: HIDE AFTER JOIN ----
       if (text.startsWith("🙈 Hide After Join:")) {
         b.hideAfterJoin = !b.hideAfterJoin;
         await Promise.all([
@@ -849,14 +842,13 @@ export default async function handler(req, res) {
           sendMsg(
             token,
             cUid,
-            `🙈 <b>Hide After Join Mode:</b> ${b.hideAfterJoin ? "🟢 <b>ON</b> (Once joined, /start will do NOTHING!)" : "🔴 <b>OFF</b> (Normal /start behavior)"}`,
+            `🙈 <b>Hide After Join Mode:</b> ${b.hideAfterJoin ? "🟢 <b>ON</b> (Once joined, /start will stay completely silent)" : "🔴 <b>OFF</b> (Normal /start behavior)"}`,
             buildAdminKeyboard(b)
           )
         ]);
         return res.status(200).send("OK");
       }
 
-      // ---- TOGGLE MODE 2: AUTO-DELETE OLD /START MESSAGE ----
       if (text.startsWith("🧹 Auto-Delete Old:")) {
         b.autoDeleteOld = b.autoDeleteOld === false ? true : false;
         await Promise.all([
@@ -864,7 +856,7 @@ export default async function handler(req, res) {
           sendMsg(
             token,
             cUid,
-            `🧹 <b>Auto-Delete Old /start Mode:</b> ${b.autoDeleteOld ? "🟢 <b>ON</b> (Deletes old channel message & sends fresh one on /start!)" : "🔴 <b>OFF</b>"}`,
+            `🧹 <b>Auto-Delete Old /start Mode:</b> ${b.autoDeleteOld ? "🟢 <b>ON</b> (Deletes old channel message and sends a fresh one on /start)" : "🔴 <b>OFF</b>"}`,
             buildAdminKeyboard(b)
           )
         ]);
@@ -875,21 +867,20 @@ export default async function handler(req, res) {
         b.buttonCols = Number(b.buttonCols || 2) === 1 ? 2 : 1;
         await Promise.all([
           saveBotCfg(botId, b),
-          sendMsg(token, cUid, `📐 Channel Button Layout switched to: <code>${b.buttonCols} Button(s) per row</code>!`, buildAdminKeyboard(b))
+          sendMsg(token, cUid, `📐 Channel Button Layout switched to: <code>${b.buttonCols} Button(s) per row</code>.`, buildAdminKeyboard(b))
         ]);
         return res.status(200).send("OK");
       }
 
-      // ---- MULTI-ADMIN CONTROLS ----
       if (text === "👥 Add Admin") {
         p.state = "ADM_ADD_ADMIN";
-        await Promise.all([saveUser(botId, cUid, p), sendMsg(token, cUid, `👥 <b>Send Telegram User ID to Add as Admin:</b>`, buildCancelKb())]);
+        await Promise.all([saveUser(botId, cUid, p), sendMsg(token, cUid, `👥 <b>Send the Telegram User ID to add as Admin:</b>`, buildCancelKb())]);
         return res.status(200).send("OK");
       }
 
       if (text === "🗑️ Remove Admin") {
         p.state = "ADM_REM_ADMIN";
-        await Promise.all([saveUser(botId, cUid, p), sendMsg(token, cUid, `🗑️ <b>Send Admin User ID to Remove:</b>`, buildCancelKb())]);
+        await Promise.all([saveUser(botId, cUid, p), sendMsg(token, cUid, `🗑️ <b>Send the Admin User ID to remove:</b>`, buildCancelKb())]);
         return res.status(200).send("OK");
       }
 
@@ -916,7 +907,7 @@ export default async function handler(req, res) {
 
       if (text === "📢 Broadcast All") {
         p.state = "ADM_BCAST";
-        await Promise.all([saveUser(botId, cUid, p), sendMsg(token, cUid, `📢 <b>Send Text OR Photo+Caption to Broadcast to all users:</b>`, buildCancelKb())]);
+        await Promise.all([saveUser(botId, cUid, p), sendMsg(token, cUid, `📢 <b>Send Text OR Photo + Caption to broadcast to all users:</b>`, buildCancelKb())]);
         return res.status(200).send("OK");
       }
     }
@@ -947,7 +938,7 @@ export default async function handler(req, res) {
 
       if (st === "ADM_ADD_PRIV_ID") {
         if (!text.startsWith("-100")) {
-          await sendMsg(token, cUid, `⚠️ Private Channel ID must start with <code>-100</code> (e.g. <code>-1001234567890</code>):`, buildCancelKb());
+          await sendMsg(token, cUid, `⚠️ Private Channel ID must start with <code>-100</code> (e.g., <code>-1001234567890</code>):`, buildCancelKb());
           return res.status(200).send("OK");
         }
         p.tempPrivId = text.trim();
@@ -1066,10 +1057,10 @@ export default async function handler(req, res) {
             saveBotCfg(botId, b),
             saveUser(botId, cUid, p),
             sendMsg(token, cUid, `✅ Added Admin: <code>${newAdm}</code>`, buildAdminKeyboard(b), TG_EFFECTS.PARTY),
-            sendMsg(token, newAdm, `👑 <b>You have been added as Admin on @${escHtml(b.username)}!</b>\nSend <b>/admin</b> to open the Admin Panel.`)
+            sendMsg(token, newAdm, `👑 <b>You have been added as an Admin on @${escHtml(b.username)}!</b>\nSend <b>/admin</b> to open the Admin Panel.`)
           ]);
         } else {
-          await Promise.all([saveUser(botId, cUid, p), sendMsg(token, cUid, `⚠️ Invalid numeric Telegram ID!`, buildAdminKeyboard(b))]);
+          await Promise.all([saveUser(botId, cUid, p), sendMsg(token, cUid, `⚠️ Invalid numeric Telegram ID.`, buildAdminKeyboard(b))]);
         }
         return res.status(200).send("OK");
       }
@@ -1102,7 +1093,7 @@ export default async function handler(req, res) {
       }
     }
 
-    // Non-admin random message fallback: if Hide After Join is ON and user already joined -> stay silent!
+    // Non-admin fallback: stay silent if Hide After Join is ON and user is already verified
     if (b.hideAfterJoin && !isAdm && p.verified) {
       return res.status(200).send("SILENT");
     }
