@@ -2,22 +2,19 @@
 // 👑 FILE: api/bot.js (OR api/bot1.js) — KURMURYA PRO DUAL-WALLET SMM OS 👑
 // Endpoint: https://kumartelegrambot.vercel.app/api/bot (or /api/bot1)
 //
-// SMART DUAL-CURRENCY ARCHITECTURE:
-// 1. 💰 ₹ Wallet (STRICTLY Top-Up Only):
-//    - Required to Unlock Manual Channels (₹1 default) & VIP Auto Channels (₹100)
-//    - NEVER given via Daily Bonus, Referrals, or Free Codes!
-//    - Can also be converted into 💎 Diamonds inside the in-bot Diamond Store!
-// 2. 💎 Diamonds Wallet (Per-Post Order Fuel):
-//    - Every manual order checks: (Step A) Channel Unlocked? -> (Step B) Has 💎?
-//    - Default: 1 💎 per Post Order | 2 💎 per Combo (Views + Reactions)
-//    - Earned via Daily Streak Bonus, Refer & Earn, Promo Codes, or Buy 💎!
+// NEW GIFT CODE & LINK ENGINE (₹ + 💎 + COMBO):
+// - Admin creates 💰 ₹ Codes, 💎 Diamond Codes, OR 🎁 Both (₹ + 💎) Codes!
+// - Auto-generates 1-Tap Shareable Deep Link: https://t.me/Bot?start=GIFT_CODE
+// - Auto-claims pending Gift Link even AFTER Force-Join Verification!
+// - Manage & Delete Active Gift Codes via `📋 Gift Codes List`
 //
 // ALL ORIGINAL MODULES PRESERVED (0% REMOVED):
+// - Dual Wallet: 💰 ₹ Top-Up Wallet (Channel Unlock) + 💎 Diamonds (Per Post)
 // - Works as BOTH api/bot.js & api/bot1.js + Fast Maker Bot `connect_bot` Sync
 // - Public & Private VIP Auto Channel Reaction/Views + Auto Invite Link Builder
-// - All 73+ Telegram Emoji Reactions + Random + Top 8 Mix + Custom Quantity
+// - Combo Boost (Views + Reactions) + All 73+ Emojis + Custom Quantity
 // - Live Force-Join (Public & Private) + Top-Up QR/UPI + 12-Digit UTR Detector
-// - 2-Way Help/Support Desk + Leaderboard + Full Super Stylish Admin Panel
+// - 2-Way Help/Support Desk + Leaderboard + Daily 💎 Streak + Refer & Earn 💎
 // ============================================================================
 
 const PRIMARY_FIREBASE_URL = "https://kumarkorapp-default-rtdb.asia-southeast1.firebasedatabase.app";
@@ -170,6 +167,35 @@ function sanitizeFirebaseKey(rawKey) {
     .trim()
     .toLowerCase()
     .replace(/[.#$\[\]\/]/g, "_");
+}
+
+function cleanGiftCodeKey(rawCode) {
+  return String(rawCode || "")
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9_-]/g, "");
+}
+
+function generateRandomGiftCode() {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  let out = "GIFT-";
+  for (let i = 0; i < 6; i++) {
+    out += chars.charAt(Math.floor(Math.random() * chars.length));
+  }
+  return out;
+}
+
+function buildGiftDeepLink(b, codeKey) {
+  const uname = String(b.username || "bot").replace(/^@/, "").trim();
+  return `https://t.me/${uname}?start=GIFT_${encodeURIComponent(codeKey)}`;
+}
+
+function describeGiftReward(g) {
+  if (!g) return "";
+  const typ = String(g.type || "DIAMOND").toUpperCase();
+  if (typ === "RUPEE") return `₹${fmtRs(g.amountRs !== undefined ? g.amountRs : g.amount)}`;
+  if (typ === "BOTH") return `₹${fmtRs(g.amountRs)} + ${fmtDia(g.amountDia)} 💎`;
+  return `${fmtDia(g.amountDia !== undefined ? g.amountDia : g.amount)} 💎`;
 }
 
 // ============================================================================
@@ -327,14 +353,14 @@ async function joinPrivateChannelWithSmmPanel(inviteLink, limitCount) {
 }
 
 // ============================================================================
-// 4. SUPER STYLISH KEYBOARD BUILDERS (DUAL WALLET: ₹ TOP-UP + 💎 DIAMONDS)
+// 4. SUPER STYLISH KEYBOARD BUILDERS (DUAL WALLET + GIFT CODE CREATOR)
 // ============================================================================
 function buildMainPhotoKeyboard(isAdminUser) {
   const rows = [
     [{ text: "👁️ Order View" }, { text: "💎 Buy Diamonds" }],
     [{ text: "👤 My Account" }, { text: "🔍 Order Status" }],
     [{ text: "🎁 Daily 💎 Bonus" }, { text: "👥 Refer & Earn 💎" }],
-    [{ text: "🎟️ Redeem Code" }, { text: "🏆 Leaderboard" }],
+    [{ text: "🎟️ Redeem Gift Code" }, { text: "🏆 Leaderboard" }],
     [{ text: "💳 Top Up ₹" }, { text: "ℹ️ Help / Support" }]
   ];
   if (isAdminUser) {
@@ -355,7 +381,6 @@ function buildOrderSubKeyboard(channelUnlockPrice, autoChannelPrice, postDiamond
     ]
   ];
 
-  // ONLY VIP USERS CAN SEE AUTO CHANNEL REACTION & VIEWS!
   if (isVip) {
     rows.push([
       { text: `⚡ Auto Reaction & Views (₹${fmtRs(autoChannelPrice)})` },
@@ -396,6 +421,7 @@ function buildLineVoteModeKeyboard() {
 function buildAdminKeyboard() {
   return {
     keyboard: [
+      [{ text: "🎟️ Create Gift Code" }, { text: "📋 Gift Codes List" }],
       [{ text: "💎 Set Post 💎 Cost" }, { text: "💱 Set ₹ to 💎 Rate" }],
       [{ text: "💎 Add / Cut User 💎" }, { text: "💰 Add / Cut User ₹" }],
       [{ text: "👑 Add / Remove VIP" }, { text: "💲 Set Auto Channel ₹" }],
@@ -403,10 +429,20 @@ function buildAdminKeyboard() {
       [{ text: "📢 Add Public Channel" }, { text: "🔒 Add Private Channel" }],
       [{ text: "🗑️ Remove Force Channel" }, { text: "📋 Force Channel List" }],
       [{ text: "💲 Set Channel ₹ Price" }, { text: "👥 Set Refer 💎 Bonus" }],
-      [{ text: "🎁 Set Daily 💎 Bonus" }, { text: "🎟️ Create 💎 Code" }],
-      [{ text: "💳 Set QR & UPI ID" }, { text: "🚫 Ban / Unban User" }],
-      [{ text: "📢 Broadcast All" }, { text: "📊 Bot Stats" }],
-      [{ text: "🔙 Back to Main Menu" }]
+      [{ text: "🎁 Set Daily 💎 Bonus" }, { text: "💳 Set QR & UPI ID" }],
+      [{ text: "🚫 Ban / Unban User" }, { text: "📢 Broadcast All" }],
+      [{ text: "📊 Bot Stats" }, { text: "🔙 Back to Main Menu" }]
+    ],
+    resize_keyboard: true
+  };
+}
+
+function buildGiftTypeKeyboard() {
+  return {
+    keyboard: [
+      [{ text: "💰 ₹ Wallet Gift Code" }, { text: "💎 Diamonds Gift Code" }],
+      [{ text: "🎁 Both (₹ + 💎 Combo)" }],
+      [{ text: "❌ Cancel" }]
     ],
     resize_keyboard: true
   };
@@ -417,7 +453,98 @@ function buildCancelKeyboard() {
 }
 
 // ============================================================================
-// 5. CHANNEL KEY EXTRACTOR, ₹ TOP-UP UNLOCK & 💎 DIAMOND GATE HELPERS
+// 5. UNIFIED GIFT CODE REDEEMER (SUPPORTS ₹, 💎, BOTH & DEEP LINKS!)
+// ============================================================================
+async function redeemGiftCodeForUser(dbUrl, basePath, b, p, giftCodesMap, cUid, rawCode, mainKb) {
+  const token = b.token;
+  const codeKey = cleanGiftCodeKey(rawCode);
+  if (!codeKey) {
+    await sendBotMsg(token, cUid, `❌ <b>Invalid Gift Code!</b>`, mainKb);
+    return false;
+  }
+
+  const g = giftCodesMap[codeKey];
+  if (!g) {
+    await sendBotMsg(token, cUid, `❌ <b>Gift Code</b> <code>${escHtml(codeKey)}</code> <b>is Invalid or Expired!</b>`, mainKb);
+    return false;
+  }
+
+  const usedArr = Array.isArray(g.used)
+    ? g.used
+    : Array.isArray(g.claimedBy)
+    ? g.claimedBy
+    : [];
+
+  if (usedArr.map(String).includes(String(cUid))) {
+    await sendBotMsg(token, cUid, `⚠️ <b>You have already claimed Gift Code</b> <code>${escHtml(codeKey)}</code>!`, mainKb);
+    return false;
+  }
+
+  const maxClaims = numOrDef(g.max, 1);
+  if (usedArr.length >= maxClaims) {
+    await sendBotMsg(token, cUid, `❌ <b>Gift Code</b> <code>${escHtml(codeKey)}</code> <b>has reached its maximum claims (${maxClaims}/${maxClaims})!</b>`, mainKb);
+    return false;
+  }
+
+  // Determine reward type: RUPEE, DIAMOND, or BOTH (backwards-compatible with old codes!)
+  const typ = String(g.type || "DIAMOND").toUpperCase();
+  let addRs = 0;
+  let addDia = 0;
+
+  if (typ === "RUPEE") {
+    addRs = numOrDef(g.amountRs !== undefined ? g.amountRs : g.amount, 0);
+  } else if (typ === "BOTH") {
+    addRs = numOrDef(g.amountRs, 0);
+    addDia = numOrDef(g.amountDia, 0);
+  } else {
+    addDia = numOrDef(g.amountDia !== undefined ? g.amountDia : g.amount, 0);
+  }
+
+  usedArr.push(String(cUid));
+  g.used = usedArr;
+
+  if (addRs > 0) {
+    p.balance = Number((numOrDef(p.balance, 0) + addRs).toFixed(2));
+  }
+  if (addDia > 0) {
+    p.diamonds = Number((numOrDef(p.diamonds, 0) + addDia).toFixed(1));
+  }
+
+  const rewardParts = [];
+  if (addRs > 0) rewardParts.push(`+₹${fmtRs(addRs)}`);
+  if (addDia > 0) rewardParts.push(`+${fmtDia(addDia)} 💎`);
+  const rewardStr = rewardParts.join(" & ") || "Bonus";
+
+  addHistory(p, `🎟️ Gift Code (${codeKey}): ${rewardStr}`);
+
+  await Promise.all([
+    fbRequest(dbUrl, `${basePath}/giftCodesMap/${codeKey}`, "PUT", g),
+    savePlayerState(dbUrl, basePath, cUid, p)
+  ]);
+
+  let creditLines = "";
+  if (addRs > 0) creditLines += `💰 <b>₹ Wallet Added:</b> <code>+₹${fmtRs(addRs)}</code>\n`;
+  if (addDia > 0) creditLines += `💎 <b>Diamonds Added:</b> <code>+${fmtDia(addDia)} 💎</code>\n`;
+
+  await sendBotMsg(
+    token,
+    cUid,
+    `╔══════════════════════════╗\n` +
+      `  🎉 <b>GIFT CODE REDEEMED!</b>\n` +
+      `╚══════════════════════════╝\n\n` +
+      `🎟️ <b>Code:</b> <code>${escHtml(codeKey)}</code>\n` +
+      `${creditLines}` +
+      `━━━━━━━━━━━━━━━━━━━━━━━\n` +
+      `🏦 <b>Your ₹ Balance:</b> <code>₹${fmtRs(p.balance)}</code>\n` +
+      `💎 <b>Your Diamonds:</b> <code>${fmtDia(p.diamonds)} 💎</code>`,
+    mainKb,
+    TG_EFFECTS.PARTY
+  );
+  return true;
+}
+
+// ============================================================================
+// 6. CHANNEL KEY EXTRACTOR, ₹ UNLOCK & 💎 DIAMOND GATE HELPERS
 // ============================================================================
 function extractChannelKey(input) {
   if (!input) return "";
@@ -455,21 +582,17 @@ async function sendChannelLockedPrompt(token, uid, chKey, unlockPrice, balRs) {
     `   🔒 <b>CHANNEL LOCKED!</b>\n` +
     `╚══════════════════════════╝\n\n` +
     `📢 <b>Target Channel:</b> <code>${escHtml(chKey)}</code>\n` +
-    `🏷️ <b>One-Time Unlock Fee:</b> <code>₹${fmtRs(unlockPrice)}</code> (Top-Up ₹ Only)\n` +
-    `💰 <b>Your ₹ Top-Up Balance:</b> <code>₹${fmtRs(balRs)}</code>\n` +
+    `🏷️ <b>One-Time Unlock Fee:</b> <code>₹${fmtRs(unlockPrice)}</code>\n` +
+    `💰 <b>Your ₹ Balance:</b> <code>₹${fmtRs(balRs)}</code>\n` +
     `━━━━━━━━━━━━━━━━━━━━━━━\n` +
-    `⚠️ <i>Reactions, Views, Polls & Line Votes cannot be sent until you unlock <b>${escHtml(chKey)}</b> using your ₹ Top-Up Wallet!</i>\n\n` +
+    `⚠️ <i>Reactions, Views, Polls & Line Votes cannot be sent until you unlock <b>${escHtml(chKey)}</b> using your ₹ Wallet!</i>\n\n` +
     `👇 <b>Tap below to unlock this channel permanently:</b>`;
 
   await sendBotMsg(
     token,
     uid,
     msg,
-    {
-      inline_keyboard: [
-        [{ text: `🔓 Unlock ${chKey} Now (-₹${fmtRs(unlockPrice)})`, callback_data: `UNLOCK_CH|${chKey}` }]
-      ]
-    },
+    { inline_keyboard: [[{ text: `🔓 Unlock ${chKey} Now (-₹${fmtRs(unlockPrice)})`, callback_data: `UNLOCK_CH|${chKey}` }]] },
     TG_EFFECTS.FIRE
   );
 }
@@ -485,7 +608,7 @@ async function sendLowDiamondsPrompt(token, uid, reqDiamonds, currentDiamonds, d
     `📌 <b>How to get 💎 Diamonds instantly:</b>\n` +
     `• Tap <b>💎 Buy Diamonds</b> (<code>₹1 = ${fmtDia(diaPerRs)} 💎</code>)\n` +
     `• Claim <b>🎁 Daily 💎 Bonus</b> or <b>👥 Refer & Earn 💎</b>\n` +
-    `• Redeem a <b>🎟️ Promo Code</b>!`;
+    `• Redeem a <b>🎟️ Gift Code</b>!`;
 
   await sendBotMsg(token, uid, msg, mainKb, TG_EFFECTS.FIRE);
 }
@@ -512,13 +635,12 @@ async function unlockChannelForUser(dbUrl, basePath, b, p, uid, chKey, isAdm, is
       token,
       uid,
       `╔══════════════════════════╗\n` +
-        `   ❌ <b>LOW ₹ TOP-UP BALANCE</b>\n` +
+        `   ❌ <b>LOW ₹ WALLET BALANCE</b>\n` +
         `╚══════════════════════════╝\n\n` +
         `📢 <b>Channel to Unlock:</b> <code>${escHtml(chKey)}</code>\n` +
-        `🏷️ <b>Unlock Charge:</b> <code>₹${fmtRs(unlockPrice)}</code> (Strict Top-Up ₹)\n` +
+        `🏷️ <b>Unlock Charge:</b> <code>₹${fmtRs(unlockPrice)}</code>\n` +
         `💰 <b>Your ₹ Balance:</b> <code>₹${fmtRs(bal)}</code>\n\n` +
-        `⚠️ <i>Note: Channel unlock requires real ₹ from <b>💳 Top Up ₹</b> (Diamonds cannot unlock channels).</i>\n` +
-        `👉 Tap <b>💳 Top Up ₹</b> below to recharge instantly!`,
+        `👉 Tap <b>💳 Top Up ₹</b> or claim a <b>₹ Gift Code</b> to add ₹ balance!`,
       buildMainPhotoKeyboard(isAdm),
       TG_EFFECTS.FIRE
     );
@@ -550,7 +672,7 @@ async function unlockChannelForUser(dbUrl, basePath, b, p, uid, chKey, isAdm, is
 }
 
 // ============================================================================
-// 6. VIP AUTO CHANNEL REACTION & VIEWS ENGINE (PUBLIC + PRIVATE LINK BUILDER!)
+// 7. VIP AUTO CHANNEL REACTION & VIEWS ENGINE (PUBLIC + PRIVATE LINK BUILDER!)
 // ============================================================================
 async function handleAutomaticChannelPost(dbUrl, basePath, b, node, channelPost) {
   if (!channelPost || !channelPost.chat || !channelPost.message_id) return;
@@ -577,13 +699,9 @@ async function handleAutomaticChannelPost(dbUrl, basePath, b, node, channelPost)
   let postLink = "";
   let inviteLink = String(autoCfg.inviteLink || "");
 
-  if (chat.username) {
-    postLink = `https://t.me/${chat.username}/${msgId}`;
-  } else if (chatIdStr.startsWith("-100")) {
-    postLink = `https://t.me/c/${chatIdStr.replace(/^-100/, "")}/${msgId}`;
-  } else {
-    return;
-  }
+  if (chat.username) postLink = `https://t.me/${chat.username}/${msgId}`;
+  else if (chatIdStr.startsWith("-100")) postLink = `https://t.me/c/${chatIdStr.replace(/^-100/, "")}/${msgId}`;
+  else return;
 
   const limitCount = autoCfg.limitCount || "";
   const emoji = autoCfg.emoji || "RANDOM";
@@ -595,10 +713,7 @@ async function handleAutomaticChannelPost(dbUrl, basePath, b, node, channelPost)
   if (isPrivateChannel) {
     if (!inviteLink) {
       inviteLink = await generatePrivateInviteLink(token, chatIdStr);
-      if (inviteLink) {
-        autoCfg.inviteLink = inviteLink;
-        autoCfg.isPrivate = true;
-      }
+      if (inviteLink) { autoCfg.inviteLink = inviteLink; autoCfg.isPrivate = true; }
     }
     if (inviteLink && !autoCfg.smmJoined) {
       const joined = await joinPrivateChannelWithSmmPanel(inviteLink, limitCount);
@@ -608,25 +723,8 @@ async function handleAutomaticChannelPost(dbUrl, basePath, b, node, channelPost)
 
   let reactReply = "✅ Auto Reactions & Views Delivered!";
   try {
-    const viewPayload = {
-      action: "boost_views",
-      webPin: MASTER_PIN,
-      postLink,
-      selectedPhones: ["ALL"],
-      limitCount,
-      isPrivate: isPrivateChannel,
-      inviteLink
-    };
-    const reactPayload = {
-      action: "send_reaction",
-      webPin: MASTER_PIN,
-      postLink,
-      selectedPhones: ["ALL"],
-      emoji,
-      limitCount,
-      isPrivate: isPrivateChannel,
-      inviteLink
-    };
+    const viewPayload = { action: "boost_views", webPin: MASTER_PIN, postLink, selectedPhones: ["ALL"], limitCount, isPrivate: isPrivateChannel, inviteLink };
+    const reactPayload = { action: "send_reaction", webPin: MASTER_PIN, postLink, selectedPhones: ["ALL"], emoji, limitCount, isPrivate: isPrivateChannel, inviteLink };
     if (emojiList.length > 0) reactPayload.emojiList = emojiList;
 
     const [, rRes] = await Promise.all([
@@ -642,9 +740,7 @@ async function handleAutomaticChannelPost(dbUrl, basePath, b, node, channelPost)
   autoCfg.isPrivate = isPrivateChannel;
 
   const saveKey = keyByUsername && autoChannels[keyByUsername] ? keyByUsername : keyById;
-  if (saveKey) {
-    await fbRequest(dbUrl, `${basePath}/autoChannels/${saveKey}`, "PUT", autoCfg);
-  }
+  if (saveKey) await fbRequest(dbUrl, `${basePath}/autoChannels/${saveKey}`, "PUT", autoCfg);
 
   b.totalOrders = numOrDef(b.totalOrders, 0) + 2;
   await saveBotConfig(dbUrl, basePath, b);
@@ -655,13 +751,7 @@ async function handleAutomaticChannelPost(dbUrl, basePath, b, node, channelPost)
     if (ownerProf) {
       const ordId = "AUTO-" + Math.floor(10000 + Math.random() * 90000);
       if (!Array.isArray(ownerProf.orders)) ownerProf.orders = [];
-      ownerProf.orders.unshift({
-        id: ordId,
-        type: `⚡ Auto Views + Reactions (${emojiLabel}) [${qtyDisplay}]`,
-        link: postLink,
-        status: "🟢 AUTO DELIVERED",
-        date: timeStampStr()
-      });
+      ownerProf.orders.unshift({ id: ordId, type: `⚡ Auto Views + Reactions (${emojiLabel}) [${qtyDisplay}]`, link: postLink, status: "🟢 AUTO DELIVERED", date: timeStampStr() });
       if (ownerProf.orders.length > 15) ownerProf.orders = ownerProf.orders.slice(0, 15);
       addHistory(ownerProf, `⚡ Auto Views & Reactions on ${postLink}`);
       await savePlayerState(dbUrl, basePath, ownerUid, ownerProf);
@@ -670,14 +760,9 @@ async function handleAutomaticChannelPost(dbUrl, basePath, b, node, channelPost)
     await sendBotMsg(
       token,
       ownerUid,
-      `⚡ <b>VIP AUTO REACTION & VIEWS DELIVERED!</b>\n` +
-        `━━━━━━━━━━━━━━━━━━━━\n` +
-        `📢 <b>Channel:</b> ${escHtml(chatTitle)} (${isPrivateChannel ? "🔒 Private" : "📢 Public"})\n` +
-        `🔗 <b>Post Link:</b> <code>${escHtml(postLink)}</code>\n` +
+      `⚡ <b>VIP AUTO REACTION & VIEWS DELIVERED!</b>\n━━━━━━━━━━━━━━━━━━━━\n📢 <b>Channel:</b> ${escHtml(chatTitle)} (${isPrivateChannel ? "🔒 Private" : "📢 Public"})\n🔗 <b>Post Link:</b> <code>${escHtml(postLink)}</code>\n` +
         (isPrivateChannel && inviteLink ? `🔑 <b>Auto Invite:</b> <code>${escHtml(inviteLink)}</code>\n` : "") +
-        `❤️ <b>Reactions:</b> ${escHtml(emojiLabel)} (<code>${escHtml(qtyDisplay)}</code>)\n` +
-        `👀 <b>Views:</b> <code>${escHtml(qtyDisplay)}</code>\n` +
-        `━━━━━━━━━━━━━━━━━━━━\n${reactReply}`,
+        `❤️ <b>Reactions:</b> ${escHtml(emojiLabel)} (<code>${escHtml(qtyDisplay)}</code>)\n👀 <b>Views:</b> <code>${escHtml(qtyDisplay)}</code>\n━━━━━━━━━━━━━━━━━━━━\n${reactReply}`,
       null,
       TG_EFFECTS.PARTY
     );
@@ -685,11 +770,10 @@ async function handleAutomaticChannelPost(dbUrl, basePath, b, node, channelPost)
 }
 
 // ============================================================================
-// 7. PARALLEL LIVE FORCE-JOIN CHECKER (PUBLIC & PRIVATE CHANNELS)
+// 8. PARALLEL LIVE FORCE-JOIN CHECKER
 // ============================================================================
 async function verifyForceJoinLive(token, b, uid) {
   if (isBotAdmin(b, uid)) return true;
-
   const chs = Array.isArray(b.channels) ? b.channels : Array.isArray(b.forceChannels) ? b.forceChannels : [];
   if (chs.length === 0) return true;
 
@@ -700,8 +784,7 @@ async function verifyForceJoinLive(token, b, uid) {
         const res = await tgPost(token, "getChatMember", { chat_id: String(ch.chatId), user_id: Number(uid) });
         if (res && res.ok && res.result) {
           const st = res.result.status || "left";
-          const ok = st === "creator" || st === "administrator" || st === "member" || (st === "restricted" && res.result.is_member === true);
-          return { ch, ok };
+          return { ch, ok: st === "creator" || st === "administrator" || st === "member" || (st === "restricted" && res.result.is_member === true) };
         }
         return { ch, ok: true };
       } catch (e) {
@@ -718,11 +801,7 @@ async function verifyForceJoinLive(token, b, uid) {
     await sendBotMsg(
       token,
       uid,
-      `╔══════════════════════════╗\n` +
-        `  ⚠️ <b>CHANNEL JOIN REQUIRED</b>\n` +
-        `╚══════════════════════════╝\n\n` +
-        `Join all official channels below to unlock the bot!\n\n` +
-        `👇 <b>Join & tap '✅ Joined / Verify Now':</b>`,
+      `╔══════════════════════════╗\n  ⚠️ <b>CHANNEL JOIN REQUIRED</b>\n╚══════════════════════════╝\n\nJoin all official channels below to unlock the bot & claim any Gift Links!\n\n👇 <b>Join & tap '✅ Joined / Verify Now':</b>`,
       { inline_keyboard: ikb },
       TG_EFFECTS.FIRE
     );
@@ -732,7 +811,7 @@ async function verifyForceJoinLive(token, b, uid) {
 }
 
 // ============================================================================
-// 8. PLAYER INITIALIZATION HELPER (DUAL WALLET: ₹ TOP-UP + 💎 DIAMONDS)
+// 9. PLAYER INITIALIZATION HELPER
 // ============================================================================
 function getOrInitPlayer(players, b, uid, name, uname) {
   const sUid = String(uid);
@@ -744,14 +823,15 @@ function getOrInitPlayer(players, b, uid, name, uname) {
       id: sUid,
       name: name || "User " + sUid,
       username: uname || "",
-      balance: 0,              // STRICTLY ₹ TOP-UP BALANCE ONLY!
-      diamonds: welcomeDia,    // 💎 DIAMONDS FOR POST ORDERS!
+      balance: 0,
+      diamonds: welcomeDia,
       totalTopupRs: 0,
       totalDiamondsSpent: 0,
       totalOrdersCount: 0,
       referrals: 0,
       referredBy: "",
       referralCredited: false,
+      pendingGiftCode: "",
       lastDaily: 0,
       dailyStreak: 0,
       state: "IDLE",
@@ -770,8 +850,10 @@ function getOrInitPlayer(players, b, uid, name, uname) {
       tempAutoInviteLink: "",
       tempSupportUid: "",
       tempPrivId: "",
+      tempCodeType: "DIAMOND",
       tempCodeName: "",
-      tempCodeAmt: 5,
+      tempCodeAmtRs: 0,
+      tempCodeAmtDia: 0,
       tempModUid: "",
       unlockedChannels: [],
       autoChannels: [],
@@ -796,26 +878,12 @@ function getOrInitPlayer(players, b, uid, name, uname) {
 }
 
 // ============================================================================
-// 9. EXECUTE MANUAL ORDER (VERIFIES CHANNEL UNLOCK + DEDUCTS 💎 PER POST!)
+// 10. EXECUTE MANUAL ORDER (CHANNEL UNLOCK CHECK + 💎 PER POST)
 // ============================================================================
 async function executeSmmOrderWithDiamonds(
-  dbUrl,
-  basePath,
-  b,
-  p,
-  uid,
-  orderTitle,
-  postLink,
-  chKey,
-  apiAction,
-  emoji,
-  emojiList,
-  pollOpt,
-  buttonTarget,
-  limitCount,
-  diamondCost,
-  isVip,
-  isAdm
+  dbUrl, basePath, b, p, uid, orderTitle, postLink, chKey,
+  apiAction, emoji, emojiList, pollOpt, buttonTarget, limitCount,
+  diamondCost, isVip, isAdm
 ) {
   const token = b.token;
   const unlockPrice = numOrDef(b.channelUnlockPrice, 1);
@@ -825,20 +893,17 @@ async function executeSmmOrderWithDiamonds(
   const qtyDisplay = limitCount ? limitCount : "ALL IDs";
   const mainKb = buildMainPhotoKeyboard(isAdm);
 
-  // GATE 1: Channel MUST be Unlocked via ₹ Top-Up!
   if (!isChannelUnlockedByUser(p, chKey)) {
     await sendChannelLockedPrompt(token, uid, chKey, unlockPrice, p.balance);
     return;
   }
 
-  // GATE 2: User MUST have required 💎 Diamonds for this Post!
   const curDia = numOrDef(p.diamonds, 0);
   if (curDia < diamondCost) {
     await sendLowDiamondsPrompt(token, uid, diamondCost, curDia, diaPerRs, mainKb);
     return;
   }
 
-  // Deduct 💎 Diamonds immediately & save state
   p.diamonds = Number((curDia - diamondCost).toFixed(2));
   p.totalDiamondsSpent = Number((numOrDef(p.totalDiamondsSpent, 0) + diamondCost).toFixed(2));
   p.totalOrdersCount = numOrDef(p.totalOrdersCount, 0) + 1;
@@ -846,104 +911,56 @@ async function executeSmmOrderWithDiamonds(
   await sendBotMsg(
     token,
     uid,
-    `⏳ <b>LAUNCHING ORDER ON UNLOCKED CHANNEL...</b>\n` +
-      `━━━━━━━━━━━━━━━━━━━━\n` +
-      `🛒 <b>Service:</b> ${escHtml(orderTitle)}\n` +
-      `🔢 <b>Quantity:</b> <code>${escHtml(qtyDisplay)}</code>\n` +
-      `📢 <b>Channel:</b> <code>${escHtml(chKey)}</code> (🟢 Unlocked)\n` +
-      `💎 <b>Post Cost:</b> <code>-${fmtDia(diamondCost)} 💎</code>\n` +
-      `🎯 <b>Post:</b> <code>${escHtml(postLink)}</code>`,
+    `⏳ <b>LAUNCHING ORDER ON UNLOCKED CHANNEL...</b>\n━━━━━━━━━━━━━━━━━━━━\n🛒 <b>Service:</b> ${escHtml(orderTitle)}\n🔢 <b>Quantity:</b> <code>${escHtml(qtyDisplay)}</code>\n📢 <b>Channel:</b> <code>${escHtml(chKey)}</code> (🟢 Unlocked)\n💎 <b>Post Cost:</b> <code>-${fmtDia(diamondCost)} 💎</code>\n🎯 <b>Post:</b> <code>${escHtml(postLink)}</code>`,
     buildOrderSubKeyboard(unlockPrice, autoPrice, postDia, isVip)
   );
 
   try {
     let replyStr = "✅ Delivered Successfully!";
-
     if (apiAction === "combo_boost") {
-      // NEW COMBO BOOST: Fires Post Views + All 73+ Reactions IN PARALLEL!
       const vPay = { action: "boost_views", webPin: MASTER_PIN, postLink, selectedPhones: ["ALL"], limitCount: limitCount || "" };
       const rPay = { action: "send_reaction", webPin: MASTER_PIN, postLink, selectedPhones: ["ALL"], emoji: emoji || "RANDOM", limitCount: limitCount || "" };
       if (Array.isArray(emojiList) && emojiList.length > 0) rPay.emojiList = emojiList;
-
       const [, rRes] = await Promise.all([
         fetch(SMM_PANEL_API_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(vPay) }).then((r) => r.json()).catch(() => null),
         fetch(SMM_PANEL_API_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(rPay) }).then((r) => r.json()).catch(() => null)
       ]);
       if (rRes && rRes.reply) replyStr = rRes.reply;
     } else {
-      const payload = {
-        action: apiAction,
-        webPin: MASTER_PIN,
-        postLink,
-        selectedPhones: ["ALL"],
-        limitCount: limitCount || ""
-      };
-      if (apiAction === "send_reaction") {
-        payload.emoji = emoji || "RANDOM";
-        if (Array.isArray(emojiList) && emojiList.length > 0) payload.emojiList = emojiList;
-      } else if (apiAction === "vote_poll") {
-        payload.optionNumber = pollOpt || "1";
-      } else if (apiAction === "click_post_button") {
-        payload.buttonTarget = buttonTarget || "LAST";
-      }
+      const payload = { action: apiAction, webPin: MASTER_PIN, postLink, selectedPhones: ["ALL"], limitCount: limitCount || "" };
+      if (apiAction === "send_reaction") { payload.emoji = emoji || "RANDOM"; if (Array.isArray(emojiList) && emojiList.length > 0) payload.emojiList = emojiList; }
+      else if (apiAction === "vote_poll") payload.optionNumber = pollOpt || "1";
+      else if (apiAction === "click_post_button") payload.buttonTarget = buttonTarget || "LAST";
 
-      const res = await fetch(SMM_PANEL_API_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload)
-      });
+      const res = await fetch(SMM_PANEL_API_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
       const apiRes = await res.json();
       if (apiRes && apiRes.reply) replyStr = apiRes.reply;
     }
 
     const ordId = "ORD-" + Math.floor(10000 + Math.random() * 90000);
     if (!Array.isArray(p.orders)) p.orders = [];
-    p.orders.unshift({
-      id: ordId,
-      type: orderTitle,
-      link: postLink,
-      status: "🟢 COMPLETED",
-      date: timeStampStr()
-    });
+    p.orders.unshift({ id: ordId, type: orderTitle, link: postLink, status: "🟢 COMPLETED", date: timeStampStr() });
     if (p.orders.length > 15) p.orders = p.orders.slice(0, 15);
     addHistory(p, `✅ ${orderTitle} (-${fmtDia(diamondCost)} 💎) on ${chKey}`);
-
     b.totalOrders = numOrDef(b.totalOrders, 0) + 1;
 
-    await Promise.all([
-      savePlayerState(dbUrl, basePath, uid, p),
-      saveBotConfig(dbUrl, basePath, b)
-    ]);
+    await Promise.all([savePlayerState(dbUrl, basePath, uid, p), saveBotConfig(dbUrl, basePath, b)]);
 
     await sendBotMsg(
       token,
       uid,
-      `╔══════════════════════════╗\n` +
-        `   🎉 <b>ORDER DELIVERED!</b>\n` +
-        `╚══════════════════════════╝\n\n` +
-        `🆔 <b>Order ID:</b> <code>${ordId}</code>\n` +
-        `🛒 <b>Service:</b> ${escHtml(orderTitle)}\n` +
-        `🔢 <b>Quantity:</b> <code>${escHtml(qtyDisplay)}</code>\n` +
-        `📢 <b>Channel:</b> <code>${escHtml(chKey)}</code> (🟢 Unlocked)\n` +
-        `💎 <b>Diamonds Used:</b> <code>-${fmtDia(diamondCost)} 💎</code>\n` +
-        `💎 <b>Remaining Diamonds:</b> <code>${fmtDia(p.diamonds)} 💎</code>\n` +
-        `━━━━━━━━━━━━━━━━━━━━━━━\n${replyStr}`,
+      `╔══════════════════════════╗\n   🎉 <b>ORDER DELIVERED!</b>\n╚══════════════════════════╝\n\n🆔 <b>Order ID:</b> <code>${ordId}</code>\n🛒 <b>Service:</b> ${escHtml(orderTitle)}\n🔢 <b>Quantity:</b> <code>${escHtml(qtyDisplay)}</code>\n📢 <b>Channel:</b> <code>${escHtml(chKey)}</code> (🟢 Unlocked)\n💎 <b>Diamonds Used:</b> <code>-${fmtDia(diamondCost)} 💎</code>\n💎 <b>Remaining Diamonds:</b> <code>${fmtDia(p.diamonds)} 💎</code>\n━━━━━━━━━━━━━━━━━━━━━━━\n${replyStr}`,
       buildOrderSubKeyboard(unlockPrice, autoPrice, postDia, isVip),
       TG_EFFECTS.PARTY
     );
   } catch (e) {
     await savePlayerState(dbUrl, basePath, uid, p);
-    await sendBotMsg(
-      token,
-      uid,
-      `✅ <b>Order Queued for</b> <code>${escHtml(postLink)}</code>!\n💎 Remaining Diamonds: <code>${fmtDia(p.diamonds)} 💎</code>`,
-      buildOrderSubKeyboard(unlockPrice, autoPrice, postDia, isVip)
-    );
+    await sendBotMsg(token, uid, `✅ <b>Order Queued for</b> <code>${escHtml(postLink)}</code>!\n💎 Remaining: <code>${fmtDia(p.diamonds)} 💎</code>`, buildOrderSubKeyboard(unlockPrice, autoPrice, postDia, isVip));
   }
 }
 
 // ============================================================================
-// 10. MAIN VERCEL SERVERLESS HANDLER (WORKS AS api/bot.js OR api/bot1.js!)
+// 11. MAIN VERCEL SERVERLESS HANDLER (WORKS AS api/bot.js OR api/bot1.js!)
 // ============================================================================
 export default async function handler(req, res) {
   res.setHeader("Access-Control-Allow-Origin", "*");
@@ -961,13 +978,18 @@ export default async function handler(req, res) {
       ok: true,
       success: true,
       endpoint: dynamicWebhookBase,
-      engine: "Kurmurya Pro Dual-Wallet SMM Engine (₹ Top-Up Unlock + 💎 Per Post + VIP Auto)",
+      engine: "Kurmurya Pro Dual-Wallet SMM + Gift Code Links (₹ & 💎)",
       status: "24/7_ONLINE"
     });
   }
 
+  let body = {};
+  try {
+    body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : req.body || {};
+  } catch (e) {
+    body = {};
+  }
   const botId = req.query?.botId ? String(req.query.botId).trim() : "";
-  const body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : req.body || {};
 
   // --------------------------------------------------------------------------
   // A. MAKER BOT / API DIRECT COMMANDS (ULTRA-FAST PARALLEL RESPONSE!)
@@ -1002,9 +1024,7 @@ export default async function handler(req, res) {
           fbRequest(PRIMARY_FIREBASE_URL, `kumar_cloud/bots/${preBotId}/botConfig`, "GET")
         ]);
 
-        if (!meRes || !meRes.ok) {
-          return res.status(200).json({ ok: false, success: false, error: "Invalid Bot Token!" });
-        }
+        if (!meRes || !meRes.ok) return res.status(200).json({ ok: false, success: false, error: "Invalid Bot Token!" });
         const bId = String(meRes.result.id);
         const uname = meRes.result.username || "Bot";
         const bName = meRes.result.first_name || "Reaction Bot";
@@ -1043,15 +1063,7 @@ export default async function handler(req, res) {
           sendBotMsg(
             token,
             owner,
-            `╔══════════════════════════╗\n` +
-              `  👑 <b>24/7 SMM PRO BOT LIVE!</b>\n` +
-              `╚══════════════════════════╝\n\n` +
-              `🤖 <b>Bot:</b> @${escHtml(uname)}\n` +
-              `🆔 <b>Admin ID:</b> <code>${owner}</code>\n` +
-              `🔓 <b>Channel Unlock:</b> <code>₹${fmtRs(cfg.channelUnlockPrice)}</code> (Strict Top-Up ₹)\n` +
-              `💎 <b>Per-Post Cost:</b> <code>${fmtDia(cfg.postDiamondCost)} 💎 / Post</code>\n` +
-              `⚡ <b>VIP Auto Channel:</b> <code>₹${fmtRs(cfg.autoChannelPrice)}</code>\n\n` +
-              `👇 Send <b>/start</b> to open the Stylish Menu & <b>👑 Admin Panel</b>!`,
+            `╔══════════════════════════╗\n  👑 <b>24/7 SMM PRO BOT LIVE!</b>\n╚══════════════════════════╝\n\n🤖 <b>Bot:</b> @${escHtml(uname)}\n🆔 <b>Admin ID:</b> <code>${owner}</code>\n🔓 <b>Channel Unlock:</b> <code>₹${fmtRs(cfg.channelUnlockPrice)}</code>\n💎 <b>Per-Post Cost:</b> <code>${fmtDia(cfg.postDiamondCost)} 💎 / Post</code>\n🎟️ <b>Gift Links:</b> <code>₹, 💎 & Combo Ready!</code>\n\n👇 Send <b>/start</b> to open the Menu & <b>👑 Admin Panel</b>!`,
             buildMainPhotoKeyboard(true),
             TG_EFFECTS.PARTY
           )
@@ -1099,7 +1111,6 @@ export default async function handler(req, res) {
       ]);
     }
 
-    // 1. HANDLE AUTOMATIC CHANNEL POSTS (PUBLIC & PRIVATE CHANNELS!)
     if (upd.channel_post) {
       if (b.active !== false && b.isRunning !== false) {
         await handleAutomaticChannelPost(dbUrl, basePath, b, node, upd.channel_post);
@@ -1109,7 +1120,6 @@ export default async function handler(req, res) {
 
     if (!upd.message && !upd.callback_query) return res.status(200).send("OK");
 
-    // Normalize settings
     if (b.settings && typeof b.settings === "object") {
       if (b.channelUnlockPrice === undefined) b.channelUnlockPrice = b.settings.channelUnlockPrice;
       if (b.autoChannelPrice === undefined) b.autoChannelPrice = b.settings.autoChannelPrice;
@@ -1154,13 +1164,13 @@ export default async function handler(req, res) {
     const mainKb = buildMainPhotoKeyboard(isAdm);
 
     if (p.banned && !isAdm) {
-      if (isCb) await answerCb(token, upd.callback_query.id, "🚫 You are BANNED from this bot!", true);
-      else await sendBotMsg(token, cUid, "🚫 <b>You are BANNED from this bot by the Administrator.</b>");
+      if (isCb) await answerCb(token, upd.callback_query.id, "🚫 You are BANNED!", true);
+      else await sendBotMsg(token, cUid, "🚫 <b>You are BANNED from this bot.</b>");
       return res.status(200).send("BANNED");
     }
 
     // ========================================================================
-    // C. INLINE BUTTON CALLBACKS (UNLOCK, BUY 💎 PACKS, TOPUP, REPLY)
+    // C. INLINE BUTTON CALLBACKS
     // ========================================================================
     if (isCb) {
       const cbq = upd.callback_query;
@@ -1171,7 +1181,15 @@ export default async function handler(req, res) {
         const joinedOk = await verifyForceJoinLive(token, b, cUid);
         if (joinedOk) {
           await answerCb(token, cbId, "🎉 Verification Successful!", true);
-          await sendBotMsg(token, cUid, `✅ <b>Channel Membership Verified!</b>\nWelcome, <b>${escHtml(cName)}</b>!`, mainKb, TG_EFFECTS.PARTY);
+          // Auto-redeem any pending Gift Link saved before Force-Join!
+          if (p.pendingGiftCode) {
+            const pendCode = p.pendingGiftCode;
+            p.pendingGiftCode = "";
+            await savePlayerState(dbUrl, basePath, cUid, p);
+            await redeemGiftCodeForUser(dbUrl, basePath, b, p, giftCodesMap, cUid, pendCode, mainKb);
+          } else {
+            await sendBotMsg(token, cUid, `✅ <b>Channel Membership Verified!</b>\nWelcome, <b>${escHtml(cName)}</b>!`, mainKb, TG_EFFECTS.PARTY);
+          }
         } else {
           await answerCb(token, cbId, "❌ Join all required channels first!", true);
         }
@@ -1180,48 +1198,31 @@ export default async function handler(req, res) {
 
       if (data.startsWith("UNLOCK_CH|")) {
         const chKey = data.substring("UNLOCK_CH|".length);
-        await answerCb(token, cbId, "Processing channel unlock...", false);
+        await answerCb(token, cbId, "Processing unlock...", false);
         await unlockChannelForUser(dbUrl, basePath, b, p, cUid, chKey, isAdm, isVip);
         return res.status(200).send("OK");
       }
 
-      // Convert ₹ Top-Up Balance -> 💎 Diamonds Packs!
       if (data.startsWith("BUY_DIA|")) {
         const rsCost = parseFloat(data.split("|")[1]);
         if (isNaN(rsCost) || rsCost <= 0) { await answerCb(token, cbId, "Invalid pack!", true); return res.status(200).send("OK"); }
-        if (numOrDef(p.balance, 0) < rsCost) {
-          await answerCb(token, cbId, `❌ Need ₹${fmtRs(rsCost)}! Top Up first.`, true);
-          return res.status(200).send("OK");
-        }
+        if (numOrDef(p.balance, 0) < rsCost) { await answerCb(token, cbId, `❌ Need ₹${fmtRs(rsCost)}! Top Up first.`, true); return res.status(200).send("OK"); }
         const gainDia = Number((rsCost * diaPerRs).toFixed(1));
         p.balance = Number((p.balance - rsCost).toFixed(2));
         p.diamonds = Number((numOrDef(p.diamonds, 0) + gainDia).toFixed(1));
         addHistory(p, `💎 Bought ${fmtDia(gainDia)} 💎 (-₹${fmtRs(rsCost)})`);
         await savePlayerState(dbUrl, basePath, cUid, p);
-
         await answerCb(token, cbId, `🎉 +${fmtDia(gainDia)} 💎 Credited!`, true);
-        await sendBotMsg(
-          token,
-          cUid,
-          `╔══════════════════════════╗\n` +
-            `  💎 <b>DIAMONDS PURCHASED!</b>\n` +
-            `╚══════════════════════════╝\n\n` +
-            `💸 <b>Paid:</b> <code>-₹${fmtRs(rsCost)}</code>\n` +
-            `💎 <b>Received:</b> <code>+${fmtDia(gainDia)} 💎</code>\n` +
-            `🏦 <b>₹ Balance:</b> <code>₹${fmtRs(p.balance)}</code> | 💎 <b>Diamonds:</b> <code>${fmtDia(p.diamonds)} 💎</code>`,
-          mainKb,
-          TG_EFFECTS.PARTY
-        );
+        await sendBotMsg(token, cUid, `╔══════════════════════════╗\n  💎 <b>DIAMONDS PURCHASED!</b>\n╚══════════════════════════╝\n\n💸 Paid: <code>-₹${fmtRs(rsCost)}</code>\n💎 Received: <code>+${fmtDia(gainDia)} 💎</code>\n🏦 ₹ Balance: <code>₹${fmtRs(p.balance)}</code> | 💎 <code>${fmtDia(p.diamonds)} 💎</code>`, mainKb, TG_EFFECTS.PARTY);
         return res.status(200).send("OK");
       }
 
       if (data.startsWith("REPLY_USER|") && isAdm) {
         const targetUid = data.substring("REPLY_USER|".length);
-        p.state = "ADM_REPLY_USER";
-        p.tempSupportUid = targetUid;
+        p.state = "ADM_REPLY_USER"; p.tempSupportUid = targetUid;
         await savePlayerState(dbUrl, basePath, cUid, p);
         await answerCb(token, cbId, "Type reply now", false);
-        await sendBotMsg(token, cUid, `↩️ <b>REPLYING TO USER <code>${targetUid}</code></b>\n👇 Send your reply message:`, buildCancelKeyboard());
+        await sendBotMsg(token, cUid, `↩️ <b>REPLYING TO <code>${targetUid}</code></b>\n👇 Send your reply:`, buildCancelKeyboard());
         return res.status(200).send("OK");
       }
 
@@ -1229,12 +1230,7 @@ export default async function handler(req, res) {
         const approve = data.startsWith("TOPUP_OK|");
         const reqId = data.substring(9);
         const reqObj = topupRequests[reqId];
-
-        if (!reqObj || reqObj.status !== "PENDING") {
-          await answerCb(token, cbId, "⚠️ Already processed!", true);
-          return res.status(200).send("OK");
-        }
-
+        if (!reqObj || reqObj.status !== "PENDING") { await answerCb(token, cbId, "⚠️ Already processed!", true); return res.status(200).send("OK"); }
         const buyerId = String(reqObj.userId);
         const amt = numOrDef(reqObj.amount, 0);
         const utr = String(reqObj.utr || "");
@@ -1245,25 +1241,11 @@ export default async function handler(req, res) {
           buyerProf.balance = Number((numOrDef(buyerProf.balance, 0) + amt).toFixed(2));
           buyerProf.totalTopupRs = Number((numOrDef(buyerProf.totalTopupRs, 0) + amt).toFixed(2));
           addHistory(buyerProf, `✅ Top-Up Approved (#${reqId}): +₹${fmtRs(amt)}`);
-
           await Promise.all([
             fbRequest(dbUrl, `${basePath}/topupRequests/${reqId}`, "PUT", reqObj),
             savePlayerState(dbUrl, basePath, buyerId, buyerProf),
             answerCb(token, cbId, `✅ Approved +₹${fmtRs(amt)}!`, true),
-            sendBotMsg(
-              token,
-              buyerId,
-              `╔══════════════════════════╗\n` +
-                `  🎉 <b>TOP-UP APPROVED!</b>\n` +
-                `╚══════════════════════════╝\n\n` +
-                `💳 <b>Added to ₹ Wallet:</b> <code>+₹${fmtRs(amt)}</code>\n` +
-                `🧾 <b>UTR:</b> <code>${escHtml(utr)}</code>\n` +
-                `💰 <b>New ₹ Balance:</b> <code>₹${fmtRs(buyerProf.balance)}</code>\n` +
-                `💎 <b>Diamonds:</b> <code>${fmtDia(buyerProf.diamonds)} 💎</code>\n\n` +
-                `🔓 <i>You can now Unlock Channels or Buy 💎 Diamonds!</i>`,
-              null,
-              TG_EFFECTS.PARTY
-            ),
+            sendBotMsg(token, buyerId, `╔══════════════════════════╗\n  🎉 <b>TOP-UP APPROVED!</b>\n╚══════════════════════════╝\n\n💳 Added: <code>+₹${fmtRs(amt)}</code>\n🧾 UTR: <code>${escHtml(utr)}</code>\n💰 ₹ Balance: <code>₹${fmtRs(buyerProf.balance)}</code> | 💎 <code>${fmtDia(buyerProf.diamonds)} 💎</code>`, null, TG_EFFECTS.PARTY),
             sendBotMsg(token, cUid, `✅ <b>Top-Up (${reqId}) Approved!</b> Credited <code>+₹${fmtRs(amt)}</code> to <code>${buyerId}</code>.`, buildAdminKeyboard())
           ]);
         } else {
@@ -1271,7 +1253,7 @@ export default async function handler(req, res) {
           await Promise.all([
             fbRequest(dbUrl, `${basePath}/topupRequests/${reqId}`, "PUT", reqObj),
             answerCb(token, cbId, "❌ Rejected", true),
-            sendBotMsg(token, buyerId, `❌ <b>TOP-UP REJECTED</b>\n🧾 UTR: <code>${escHtml(utr)}</code> | ₹${fmtRs(amt)}\nContact <b>ℹ️ Help / Support</b> if needed.`),
+            sendBotMsg(token, buyerId, `❌ <b>TOP-UP REJECTED</b>\n🧾 UTR: <code>${escHtml(utr)}</code> | ₹${fmtRs(amt)}`),
             sendBotMsg(token, cUid, `❌ <b>Top-Up (${reqId}) Rejected.</b>`, buildAdminKeyboard())
           ]);
         }
@@ -1299,11 +1281,16 @@ export default async function handler(req, res) {
       forwardedChannelKey = fwdChat.username ? "@" + String(fwdChat.username).toLowerCase() : String(fwdChat.id || "");
     }
 
-    if (isBrandNewUser && text.startsWith("/start ")) {
-      const parts = text.split(/\s+/);
-      if (parts.length > 1 && parts[1].toUpperCase().startsWith("REF_")) {
-        const invId = parts[1].substring(4).trim();
+    // Parse /start payload: REF_<inviterId> OR GIFT_<CODE> deep link!
+    let startGiftCode = "";
+    if (text.startsWith("/start ")) {
+      const startParam = text.split(/\s+/)[1] || "";
+      if (isBrandNewUser && startParam.toUpperCase().startsWith("REF_")) {
+        const invId = startParam.substring(4).trim();
         if (invId && invId !== cUid) p.referredBy = invId;
+      } else if (startParam.toUpperCase().startsWith("GIFT_")) {
+        startGiftCode = cleanGiftCodeKey(startParam.substring(5));
+        if (startGiftCode) p.pendingGiftCode = startGiftCode;
       }
     }
 
@@ -1314,7 +1301,7 @@ export default async function handler(req, res) {
       return res.status(200).send("FORCE_JOIN_GATE");
     }
 
-    // Credit Referral Bonus in 💎 DIAMONDS ONLY (NEVER ₹!)
+    // Credit Referral Bonus in 💎 DIAMONDS
     if (p.referredBy && !p.referralCredited) {
       p.referralCredited = true;
       const invId = String(p.referredBy);
@@ -1325,15 +1312,19 @@ export default async function handler(req, res) {
         addHistory(invP, `👥 Referral (${cName}): +${fmtDia(referDiamonds)} 💎`);
         await Promise.all([
           savePlayerState(dbUrl, basePath, invId, invP),
-          sendBotMsg(
-            token,
-            invId,
-            `🎉 <b>NEW REFERRAL VERIFIED!</b>\n━━━━━━━━━━━━━━━━━━━━\n👤 <b>Friend:</b> ${escHtml(cName)}\n💎 <b>Earned:</b> <code>+${fmtDia(referDiamonds)} 💎</code>\n💎 <b>Total Diamonds:</b> <code>${fmtDia(invP.diamonds)} 💎</code>`,
-            null,
-            TG_EFFECTS.PARTY
-          )
+          sendBotMsg(token, invId, `🎉 <b>NEW REFERRAL VERIFIED!</b>\n👤 ${escHtml(cName)} ➔ <code>+${fmtDia(referDiamonds)} 💎</code>`, null, TG_EFFECTS.PARTY)
         ]);
       }
+    }
+
+    // AUTO-REDEEM GIFT LINK IMMEDIATELY IF OPENED VIA `/start GIFT_<CODE>`!
+    if (startGiftCode || p.pendingGiftCode) {
+      const codeToClaim = startGiftCode || p.pendingGiftCode;
+      p.pendingGiftCode = "";
+      p.state = "IDLE";
+      await savePlayerState(dbUrl, basePath, cUid, p);
+      await redeemGiftCodeForUser(dbUrl, basePath, b, p, giftCodesMap, cUid, codeToClaim, mainKb);
+      return res.status(200).send("GIFT_LINK_CLAIMED");
     }
 
     if (text.toLowerCase() === "❌ cancel" || text.toLowerCase() === "/cancel") {
@@ -1356,12 +1347,12 @@ export default async function handler(req, res) {
         `👤 <b>User:</b> ${escHtml(cName)} (<code>${cUid}</code>)\n` +
         `🏅 <b>Rank:</b> ${getUserRankBadge(p.totalOrdersCount)} ${isVip ? "• 👑 <b>VIP</b>" : ""}\n` +
         `━━━━━━━━━━━━━━━━━━━━━━━\n` +
-        `💰 <b>₹ Top-Up Wallet:</b> <code>₹${fmtRs(p.balance)}</code>\n` +
-        `💎 <b>Diamonds Balance:</b> <code>${fmtDia(p.diamonds)} 💎</code>\n` +
+        `💰 <b>₹ Wallet:</b> <code>₹${fmtRs(p.balance)}</code>\n` +
+        `💎 <b>Diamonds:</b> <code>${fmtDia(p.diamonds)} 💎</code>\n` +
         `🔓 <b>Unlocked Channels:</b> <code>${uCount}</code>` + (isVip ? ` | ⚡ <b>Auto:</b> <code>${autoCount}</code>` : "") + `\n` +
         `━━━━━━━━━━━━━━━━━━━━━━━\n` +
         `📌 <b>How it Works:</b>\n` +
-        `1️⃣ Unlock your channel once with <code>₹${fmtRs(chUnlockPrice)}</code> (Top-Up ₹)\n` +
+        `1️⃣ Unlock your channel once with <code>₹${fmtRs(chUnlockPrice)}</code>\n` +
         `2️⃣ Send Reactions, Views, Polls & Combos for <code>${fmtDia(postDiamondCost)} 💎 / Post</code>!\n\n` +
         `👇 <b>Select a service from the menu below:</b>`;
 
@@ -1379,60 +1370,38 @@ export default async function handler(req, res) {
       const autoCount = Array.isArray(p.autoChannels) ? p.autoChannels.length : 0;
 
       let msg =
-        `╔══════════════════════════╗\n` +
-        `   👁️ <b>ORDER CONTROL CENTER</b>\n` +
-        `╚══════════════════════════╝\n\n` +
-        `💰 <b>₹ Top-Up Wallet:</b> <code>₹${fmtRs(p.balance)}</code>\n` +
-        `💎 <b>Diamonds:</b> <code>${fmtDia(p.diamonds)} 💎</code>\n` +
+        `╔══════════════════════════╗\n   👁️ <b>ORDER CONTROL CENTER</b>\n╚══════════════════════════╝\n\n` +
+        `💰 <b>₹ Wallet:</b> <code>₹${fmtRs(p.balance)}</code> | 💎 <b>Diamonds:</b> <code>${fmtDia(p.diamonds)} 💎</code>\n` +
         `🔓 <b>Unlocked Channels:</b> <code>${uCount}</code>` + (isVip ? ` | ⚡ <b>Auto:</b> <code>${autoCount}</code>` : "") + `\n` +
         `━━━━━━━━━━━━━━━━━━━━━━━\n` +
-        `📌 <b>Step 1:</b> Unlock channel once for <code>₹${fmtRs(chUnlockPrice)}</code> (Top-Up ₹ Only)\n` +
+        `📌 <b>Step 1:</b> Unlock channel once for <code>₹${fmtRs(chUnlockPrice)}</code>\n` +
         `💎 <b>Step 2:</b> Order any post service for <code>${fmtDia(postDiamondCost)} 💎 / Post</code>!\n` +
-        `⚡ <b>Combo Boost:</b> Views + Reactions together for <code>${fmtDia(comboDiamondCost)} 💎</code>\n`;
-
-      if (isVip) {
-        msg += `👑 <b>VIP Auto Mode (₹${fmtRs(autoChannelPrice)}):</b> 24/7 Automatic Views & Reactions on Public & Private Channels!\n`;
-      }
+        `⚡ <b>Combo Boost:</b> Views + Reactions for <code>${fmtDia(comboDiamondCost)} 💎</code>\n`;
+      if (isVip) msg += `👑 <b>VIP Auto Mode (₹${fmtRs(autoChannelPrice)}):</b> 24/7 Auto Views & Reactions (Public & Private)!\n`;
       msg += `\n👇 <b>Choose a service below:</b>`;
 
       await sendBotMsg(token, cUid, msg, buildOrderSubKeyboard(chUnlockPrice, autoChannelPrice, postDiamondCost, isVip));
       return res.status(200).send("OK");
     }
 
-    // ---- NEW: 💎 BUY DIAMONDS STORE (CONVERT ₹ TOP-UP -> 💎 DIAMONDS) ----
     if (text === "💎 Buy Diamonds") {
       p.state = "IDLE";
       await savePlayerState(dbUrl, basePath, cUid, p);
-      const storeMsg =
-        `╔══════════════════════════╗\n` +
-        `   💎 <b>DIAMOND EXCHANGE STORE</b>\n` +
-        `╚══════════════════════════╝\n\n` +
-        `💰 <b>Your ₹ Top-Up Balance:</b> <code>₹${fmtRs(p.balance)}</code>\n` +
-        `💎 <b>Your Diamonds:</b> <code>${fmtDia(p.diamonds)} 💎</code>\n` +
-        `💱 <b>Live Rate:</b> <code>₹1 = ${fmtDia(diaPerRs)} 💎</code>\n` +
-        `⚡ <b>Order Cost:</b> <code>${fmtDia(postDiamondCost)} 💎 = 1 Post</code>\n\n` +
-        `👇 <b>Tap any pack below to convert ₹ into 💎 instantly:</b>`;
-
-      await sendBotMsg(token, cUid, storeMsg, {
-        inline_keyboard: [
-          [
-            { text: `💎 ${fmtDia(1 * diaPerRs)} 💎 (₹1)`, callback_data: "BUY_DIA|1" },
-            { text: `💎 ${fmtDia(5 * diaPerRs)} 💎 (₹5)`, callback_data: "BUY_DIA|5" }
-          ],
-          [
-            { text: `💎 ${fmtDia(10 * diaPerRs)} 💎 (₹10)`, callback_data: "BUY_DIA|10" },
-            { text: `💎 ${fmtDia(25 * diaPerRs)} 💎 (₹25)`, callback_data: "BUY_DIA|25" }
-          ],
-          [
-            { text: `🔥 ${fmtDia(50 * diaPerRs)} 💎 (₹50)`, callback_data: "BUY_DIA|50" },
-            { text: `👑 ${fmtDia(100 * diaPerRs)} 💎 (₹100)`, callback_data: "BUY_DIA|100" }
+      await sendBotMsg(
+        token,
+        cUid,
+        `╔══════════════════════════╗\n   💎 <b>DIAMOND EXCHANGE STORE</b>\n╚══════════════════════════╝\n\n💰 <b>Your ₹ Balance:</b> <code>₹${fmtRs(p.balance)}</code>\n💎 <b>Your Diamonds:</b> <code>${fmtDia(p.diamonds)} 💎</code>\n💱 <b>Live Rate:</b> <code>₹1 = ${fmtDia(diaPerRs)} 💎</code>\n\n👇 <b>Tap a pack to convert ₹ into 💎 instantly:</b>`,
+        {
+          inline_keyboard: [
+            [{ text: `💎 ${fmtDia(1 * diaPerRs)} 💎 (₹1)`, callback_data: "BUY_DIA|1" }, { text: `💎 ${fmtDia(5 * diaPerRs)} 💎 (₹5)`, callback_data: "BUY_DIA|5" }],
+            [{ text: `💎 ${fmtDia(10 * diaPerRs)} 💎 (₹10)`, callback_data: "BUY_DIA|10" }, { text: `💎 ${fmtDia(25 * diaPerRs)} 💎 (₹25)`, callback_data: "BUY_DIA|25" }],
+            [{ text: `🔥 ${fmtDia(50 * diaPerRs)} 💎 (₹50)`, callback_data: "BUY_DIA|50" }, { text: `👑 ${fmtDia(100 * diaPerRs)} 💎 (₹100)`, callback_data: "BUY_DIA|100" }]
           ]
-        ]
-      });
+        }
+      );
       return res.status(200).send("OK");
     }
 
-    // ---- NEW: 🏆 LIVE LEADERBOARD ----
     if (text === "🏆 Leaderboard") {
       p.state = "IDLE";
       await savePlayerState(dbUrl, basePath, cUid, p);
@@ -1442,41 +1411,21 @@ export default async function handler(req, res) {
         .slice(0, 10);
 
       let sb = `╔══════════════════════════╗\n   🏆 <b>TOP 10 SMM CREATORS</b>\n╚══════════════════════════╝\n\n`;
-      if (ranked.length === 0) sb += `<i>No creators ranked yet. Be the first!</i>`;
-      else {
-        ranked.forEach((u, i) => {
-          const medal = i === 0 ? "🥇" : i === 1 ? "🥈" : i === 2 ? "🥉" : `#${i + 1}`;
-          sb += `${medal} <b>${escHtml(u.name || "User")}</b> — 📦 <code>${numOrDef(u.totalOrdersCount, 0)} Orders</code> | 💎 <code>${fmtDia(u.diamonds)}</code>\n`;
-        });
-      }
+      if (ranked.length === 0) sb += `<i>No creators ranked yet.</i>`;
+      else ranked.forEach((u, i) => { sb += `${i === 0 ? "🥇" : i === 1 ? "🥈" : i === 2 ? "🥉" : "#" + (i + 1)} <b>${escHtml(u.name || "User")}</b> — 📦 <code>${numOrDef(u.totalOrdersCount, 0)}</code> | 💎 <code>${fmtDia(u.diamonds)}</code>\n`; });
       await sendBotMsg(token, cUid, sb, mainKb, TG_EFFECTS.PARTY);
       return res.status(200).send("OK");
     }
 
-    // ---- VIP AUTO CHANNEL BUTTONS ----
     if (text.startsWith("⚡ Auto Reaction & Views")) {
-      if (!isVip) {
-        await sendBotMsg(token, cUid, `🔒 <b>VIP EXCLUSIVE FEATURE!</b>\nOnly VIP Members approved by Admin can use 24/7 Auto Mode.`, mainKb);
-        return res.status(200).send("OK");
-      }
+      if (!isVip) { await sendBotMsg(token, cUid, `🔒 <b>VIP EXCLUSIVE FEATURE!</b>`, mainKb); return res.status(200).send("OK"); }
       if (numOrDef(p.balance, 0) < autoChannelPrice) {
-        await sendBotMsg(
-          token,
-          cUid,
-          `❌ <b>INSUFFICIENT ₹ TOP-UP BALANCE!</b>\n🏷️ Required: <code>₹${fmtRs(autoChannelPrice)}</code>\n💰 Your ₹ Balance: <code>₹${fmtRs(p.balance)}</code>\n👉 Tap <b>💳 Top Up ₹</b> to recharge first!`,
-          buildOrderSubKeyboard(chUnlockPrice, autoChannelPrice, postDiamondCost, isVip)
-        );
+        await sendBotMsg(token, cUid, `❌ Need <code>₹${fmtRs(autoChannelPrice)}</code>! Your ₹ Balance: <code>₹${fmtRs(p.balance)}</code>`, buildOrderSubKeyboard(chUnlockPrice, autoChannelPrice, postDiamondCost, isVip));
         return res.status(200).send("OK");
       }
-
       p.state = "WAIT_VIP_AUTO_CH_INPUT";
       await savePlayerState(dbUrl, basePath, cUid, p);
-      await sendBotMsg(
-        token,
-        cUid,
-        `⚡ <b>SETUP VIP 24/7 AUTO CHANNEL (PUBLIC & PRIVATE)</b>\n━━━━━━━━━━━━━━━━━━━━\n🏷️ <b>Charge:</b> <code>-₹${fmtRs(autoChannelPrice)}</code>\n📌 Add <b>@${escHtml(b.username || "Bot")}</b> as <b>Admin</b> (with Invite Link permission for Private Channels).\n\n👇 <b>STEP 1 OF 3: Send Public <code>@username</code>, Private ID (<code>-100...</code>), OR forward any post from your channel:</b>`,
-        buildCancelKeyboard()
-      );
+      await sendBotMsg(token, cUid, `⚡ <b>SETUP VIP 24/7 AUTO CHANNEL (PUBLIC & PRIVATE)</b>\n🏷️ Charge: <code>-₹${fmtRs(autoChannelPrice)}</code>\n👇 Send <code>@username</code>, Private ID (<code>-100...</code>), or forward any channel post:`, buildCancelKeyboard());
       return res.status(200).send("OK");
     }
 
@@ -1484,28 +1433,11 @@ export default async function handler(req, res) {
       if (!isVip) return res.status(200).send("OK");
       p.state = "IDLE";
       await savePlayerState(dbUrl, basePath, cUid, p);
-
-      const seenIds = new Set();
-      const myAutoList = [];
-      for (const k of Object.keys(autoChannels)) {
-        const ac = autoChannels[k];
-        if (ac && (String(ac.ownerUid) === cUid || isAdm)) {
-          const uniq = String(ac.chatId || ac.channelKey);
-          if (!seenIds.has(uniq)) { seenIds.add(uniq); myAutoList.push(ac); }
-        }
-      }
-
-      let sb = `🤖 <b>MY 24/7 AUTO REACTION CHANNELS</b>\n━━━━━━━━━━━━━━━━━━━━\n`;
-      if (myAutoList.length === 0) sb += `📭 No Auto Channels activated yet!`;
-      else {
-        myAutoList.forEach((ac, idx) => {
-          sb +=
-            `<b>[${idx + 1}] ${ac.isPrivate ? "🔒" : "📢"} <code>${escHtml(ac.channelKey)}</code> (${escHtml(ac.title || "Channel")})</b>\n` +
-            ` ┣ ❤️ Emoji: ${escHtml(ac.emojiLabel || ac.emoji || "RANDOM")} | 🔢 Qty: <code>${escHtml(ac.limitCount || "ALL")}</code>\n` +
-            (ac.isPrivate && ac.inviteLink ? ` ┣ 🔗 Auto Invite: <code>${escHtml(ac.inviteLink)}</code>\n` : "") +
-            ` ┗ 📦 Auto Posts: <code>${numOrDef(ac.totalAutoPosts, 0)}</code> (🟢 ACTIVE)\n\n`;
-        });
-      }
+      const seen = new Set(); const list = [];
+      for (const k of Object.keys(autoChannels)) { const ac = autoChannels[k]; if (ac && (String(ac.ownerUid) === cUid || isAdm)) { const uq = String(ac.chatId || ac.channelKey); if (!seen.has(uq)) { seen.add(uq); list.push(ac); } } }
+      let sb = `🤖 <b>MY 24/7 AUTO CHANNELS</b>\n━━━━━━━━━━━━━━━━━━━━\n`;
+      if (list.length === 0) sb += `📭 None activated yet!`;
+      else list.forEach((ac, i) => { sb += `<b>[${i + 1}] ${ac.isPrivate ? "🔒" : "📢"} <code>${escHtml(ac.channelKey)}</code></b>\n ┣ ❤️ ${escHtml(ac.emojiLabel || ac.emoji)} | 🔢 ${escHtml(ac.limitCount || "ALL")}\n ┗ 📦 Auto Posts: <code>${numOrDef(ac.totalAutoPosts, 0)}</code>\n\n`; });
       await sendBotMsg(token, cUid, sb, buildOrderSubKeyboard(chUnlockPrice, autoChannelPrice, postDiamondCost, isVip));
       return res.status(200).send("OK");
     }
@@ -1513,12 +1445,7 @@ export default async function handler(req, res) {
     if (text.startsWith("🔓 Unlock Channel") || text.startsWith("🔓 Set / Unlock Channel")) {
       p.state = "WAIT_UNLOCK_CHANNEL";
       await savePlayerState(dbUrl, basePath, cUid, p);
-      await sendBotMsg(
-        token,
-        cUid,
-        `🔓 <b>UNLOCK CHANNEL (₹${fmtRs(chUnlockPrice)} TOP-UP ₹ ONLY)</b>\n━━━━━━━━━━━━━━━━━━━━\n💰 <b>Your ₹ Balance:</b> <code>₹${fmtRs(p.balance)}</code>\n\n👇 <b>Send your Channel @username, Post Link, or forward a channel post:</b>`,
-        buildCancelKeyboard()
-      );
+      await sendBotMsg(token, cUid, `🔓 <b>UNLOCK CHANNEL (₹${fmtRs(chUnlockPrice)})</b>\n💰 Your ₹ Balance: <code>₹${fmtRs(p.balance)}</code>\n👇 Send Channel @username, Post Link, or forward a post:`, buildCancelKeyboard());
       return res.status(200).send("OK");
     }
 
@@ -1527,212 +1454,106 @@ export default async function handler(req, res) {
       await savePlayerState(dbUrl, basePath, cUid, p);
       const uArr = Array.isArray(p.unlockedChannels) ? p.unlockedChannels : [];
       let sb = `📋 <b>MY UNLOCKED CHANNELS (${uArr.length})</b>\n━━━━━━━━━━━━━━━━━━━━\n`;
-      if (uArr.length === 0) sb += `📭 No unlocked channels yet! Tap <b>🔓 Unlock Channel (₹${fmtRs(chUnlockPrice)})</b>.`;
-      else uArr.forEach((ch, idx) => { sb += `${idx + 1}. <code>${escHtml(ch)}</code> — 🟢 <b>UNLOCKED</b> (<code>${fmtDia(postDiamondCost)} 💎/post</code>)\n`; });
+      if (uArr.length === 0) sb += `📭 None unlocked yet!`;
+      else uArr.forEach((ch, i) => { sb += `${i + 1}. <code>${escHtml(ch)}</code> — 🟢 <b>UNLOCKED</b>\n`; });
       await sendBotMsg(token, cUid, sb, buildOrderSubKeyboard(chUnlockPrice, autoChannelPrice, postDiamondCost, isVip));
       return res.status(200).send("OK");
     }
 
-    // ---- ORDER TRIGGERS (CHECK 💎 DIAMONDS EARLY FOR SMOOTH UX!) ----
     if (text.startsWith("⚡ Combo Boost")) {
-      if (numOrDef(p.diamonds, 0) < comboDiamondCost) {
-        await sendLowDiamondsPrompt(token, cUid, comboDiamondCost, p.diamonds, diaPerRs, mainKb);
-        return res.status(200).send("OK");
-      }
-      p.state = "WAIT_COMBO_LINK";
-      await savePlayerState(dbUrl, basePath, cUid, p);
-      await sendBotMsg(
-        token,
-        cUid,
-        `⚡ <b>COMBO BOOST — VIEWS + 73+ REACTIONS (${fmtDia(comboDiamondCost)} 💎)</b>\n━━━━━━━━━━━━━━━━━━━━\n🔓 <i>Channel must be unlocked (₹${fmtRs(chUnlockPrice)}) first!</i>\n\n👇 <b>STEP 1 OF 3: Send your Channel Post Link:</b>`,
-        buildCancelKeyboard()
-      );
+      if (numOrDef(p.diamonds, 0) < comboDiamondCost) { await sendLowDiamondsPrompt(token, cUid, comboDiamondCost, p.diamonds, diaPerRs, mainKb); return res.status(200).send("OK"); }
+      p.state = "WAIT_COMBO_LINK"; await savePlayerState(dbUrl, basePath, cUid, p);
+      await sendBotMsg(token, cUid, `⚡ <b>COMBO BOOST (${fmtDia(comboDiamondCost)} 💎)</b>\n👇 STEP 1 OF 3: Send Channel Post Link:`, buildCancelKeyboard());
       return res.status(200).send("OK");
     }
-
     if (text.startsWith("❤️ Channel Reaction")) {
-      if (numOrDef(p.diamonds, 0) < postDiamondCost) {
-        await sendLowDiamondsPrompt(token, cUid, postDiamondCost, p.diamonds, diaPerRs, mainKb);
-        return res.status(200).send("OK");
-      }
-      p.state = "WAIT_REACT_LINK";
-      await savePlayerState(dbUrl, basePath, cUid, p);
-      await sendBotMsg(
-        token,
-        cUid,
-        `❤️ <b>CHANNEL REACTIONS (${fmtDia(postDiamondCost)} 💎 / POST)</b>\n━━━━━━━━━━━━━━━━━━━━\n🔓 <i>Channel must be unlocked (₹${fmtRs(chUnlockPrice)}) first!</i>\n\n👇 <b>STEP 1 OF 3: Send your Channel Post Link:</b>`,
-        buildCancelKeyboard()
-      );
+      if (numOrDef(p.diamonds, 0) < postDiamondCost) { await sendLowDiamondsPrompt(token, cUid, postDiamondCost, p.diamonds, diaPerRs, mainKb); return res.status(200).send("OK"); }
+      p.state = "WAIT_REACT_LINK"; await savePlayerState(dbUrl, basePath, cUid, p);
+      await sendBotMsg(token, cUid, `❤️ <b>CHANNEL REACTIONS (${fmtDia(postDiamondCost)} 💎)</b>\n👇 STEP 1 OF 3: Send Channel Post Link:`, buildCancelKeyboard());
       return res.status(200).send("OK");
     }
-
     if (text.startsWith("👀 Post Views")) {
-      if (numOrDef(p.diamonds, 0) < postDiamondCost) {
-        await sendLowDiamondsPrompt(token, cUid, postDiamondCost, p.diamonds, diaPerRs, mainKb);
-        return res.status(200).send("OK");
-      }
-      p.state = "WAIT_VIEWS_LINK";
-      await savePlayerState(dbUrl, basePath, cUid, p);
-      await sendBotMsg(
-        token,
-        cUid,
-        `👀 <b>POST VIEWS (${fmtDia(postDiamondCost)} 💎 / POST)</b>\n━━━━━━━━━━━━━━━━━━━━\n🔓 <i>Channel must be unlocked (₹${fmtRs(chUnlockPrice)}) first!</i>\n\n👇 <b>STEP 1 OF 2: Send your Channel Post Link:</b>`,
-        buildCancelKeyboard()
-      );
+      if (numOrDef(p.diamonds, 0) < postDiamondCost) { await sendLowDiamondsPrompt(token, cUid, postDiamondCost, p.diamonds, diaPerRs, mainKb); return res.status(200).send("OK"); }
+      p.state = "WAIT_VIEWS_LINK"; await savePlayerState(dbUrl, basePath, cUid, p);
+      await sendBotMsg(token, cUid, `👀 <b>POST VIEWS (${fmtDia(postDiamondCost)} 💎)</b>\n👇 STEP 1 OF 2: Send Channel Post Link:`, buildCancelKeyboard());
       return res.status(200).send("OK");
     }
-
     if (text.startsWith("📊 Vote Poll")) {
-      if (numOrDef(p.diamonds, 0) < postDiamondCost) {
-        await sendLowDiamondsPrompt(token, cUid, postDiamondCost, p.diamonds, diaPerRs, mainKb);
-        return res.status(200).send("OK");
-      }
-      p.state = "WAIT_POLL_LINK";
-      await savePlayerState(dbUrl, basePath, cUid, p);
-      await sendBotMsg(
-        token,
-        cUid,
-        `📊 <b>VOTE POLL (${fmtDia(postDiamondCost)} 💎 / POST)</b>\n━━━━━━━━━━━━━━━━━━━━\n🔓 <i>Channel must be unlocked (₹${fmtRs(chUnlockPrice)}) first!</i>\n\n👇 <b>STEP 1 OF 3: Send your Poll Post Link:</b>`,
-        buildCancelKeyboard()
-      );
+      if (numOrDef(p.diamonds, 0) < postDiamondCost) { await sendLowDiamondsPrompt(token, cUid, postDiamondCost, p.diamonds, diaPerRs, mainKb); return res.status(200).send("OK"); }
+      p.state = "WAIT_POLL_LINK"; await savePlayerState(dbUrl, basePath, cUid, p);
+      await sendBotMsg(token, cUid, `📊 <b>VOTE POLL (${fmtDia(postDiamondCost)} 💎)</b>\n👇 STEP 1 OF 3: Send Poll Post Link:`, buildCancelKeyboard());
       return res.status(200).send("OK");
     }
-
     if (text.startsWith("🔘 Line Vote")) {
-      if (numOrDef(p.diamonds, 0) < postDiamondCost) {
-        await sendLowDiamondsPrompt(token, cUid, postDiamondCost, p.diamonds, diaPerRs, mainKb);
-        return res.status(200).send("OK");
-      }
-      p.state = "WAIT_LINEVOTE_LINK";
-      await savePlayerState(dbUrl, basePath, cUid, p);
-      await sendBotMsg(
-        token,
-        cUid,
-        `🔘 <b>LINE VOTE — INLINE BUTTON CLICKER (${fmtDia(postDiamondCost)} 💎 / POST)</b>\n━━━━━━━━━━━━━━━━━━━━\n🔓 <i>Channel must be unlocked (₹${fmtRs(chUnlockPrice)}) first!</i>\n\n👇 <b>STEP 1 OF 3: Send your Channel Post Link:</b>`,
-        buildCancelKeyboard()
-      );
+      if (numOrDef(p.diamonds, 0) < postDiamondCost) { await sendLowDiamondsPrompt(token, cUid, postDiamondCost, p.diamonds, diaPerRs, mainKb); return res.status(200).send("OK"); }
+      p.state = "WAIT_LINEVOTE_LINK"; await savePlayerState(dbUrl, basePath, cUid, p);
+      await sendBotMsg(token, cUid, `🔘 <b>LINE VOTE (${fmtDia(postDiamondCost)} 💎)</b>\n👇 STEP 1 OF 3: Send Channel Post Link:`, buildCancelKeyboard());
       return res.status(200).send("OK");
     }
 
     if (text === "🔍 Order Status") {
-      p.state = "IDLE";
-      await savePlayerState(dbUrl, basePath, cUid, p);
+      p.state = "IDLE"; await savePlayerState(dbUrl, basePath, cUid, p);
       const ords = Array.isArray(p.orders) ? p.orders : [];
       let sb = `🔍 <b>MY ORDER STATUS & HISTORY</b>\n━━━━━━━━━━━━━━━━━━━━\n`;
-      if (ords.length === 0) sb += `📭 No orders placed yet! Tap <b>👁️ Order View</b> to start.`;
-      else {
-        ords.slice(0, 10).forEach((o, i) => {
-          sb += `<b>[${i + 1}] ${escHtml(o.id)} — ${escHtml(o.type)}</b>\n ┣ 🎯 <code>${escHtml(o.link)}</code>\n ┗ 📌 ${escHtml(o.status)}\n\n`;
-        });
-      }
+      if (ords.length === 0) sb += `📭 No orders yet!`;
+      else ords.slice(0, 10).forEach((o, i) => { sb += `<b>[${i + 1}] ${escHtml(o.id)} — ${escHtml(o.type)}</b>\n ┣ 🎯 <code>${escHtml(o.link)}</code>\n ┗ 📌 ${escHtml(o.status)}\n\n`; });
       await sendBotMsg(token, cUid, sb, mainKb);
       return res.status(200).send("OK");
     }
 
     if (text === "👤 My Account") {
-      p.state = "IDLE";
-      await savePlayerState(dbUrl, basePath, cUid, p);
+      p.state = "IDLE"; await savePlayerState(dbUrl, basePath, cUid, p);
       const uCount = Array.isArray(p.unlockedChannels) ? p.unlockedChannels.length : 0;
       const autoCount = Array.isArray(p.autoChannels) ? p.autoChannels.length : 0;
-
-      const prof =
-        `╔══════════════════════════╗\n` +
-        `   👤 <b>MY ACCOUNT PROFILE</b>\n` +
-        `╚══════════════════════════╝\n\n` +
-        `🧑 <b>Name:</b> ${escHtml(cName)}\n` +
-        `🆔 <b>User ID:</b> <code>${cUid}</code>\n` +
-        `🏅 <b>Rank:</b> ${getUserRankBadge(p.totalOrdersCount)}\n` +
-        `🎖️ <b>Tier:</b> ${isVip ? "👑 <b>VIP MEMBER</b>" : "🟢 Standard Member"}\n` +
-        `━━━━━━━━━━━━━━━━━━━━━━━\n` +
-        `💰 <b>₹ Top-Up Wallet:</b> <code>₹${fmtRs(p.balance)}</code> (For Channel Unlock)\n` +
-        `💎 <b>Diamonds Balance:</b> <code>${fmtDia(p.diamonds)} 💎</code> (For Post Orders)\n` +
-        `🔓 <b>Unlocked Channels:</b> <code>${uCount}</code>` + (isVip ? ` | ⚡ <b>Auto:</b> <code>${autoCount}</code>` : "") + `\n` +
-        `📦 <b>Total Orders:</b> <code>${numOrDef(p.totalOrdersCount, 0)}</code> | 🔥 <b>Streak:</b> <code>Day ${numOrDef(p.dailyStreak, 0)}</code>\n` +
-        `👥 <b>Referrals:</b> <code>${numOrDef(p.referrals, 0)} Friends</code>`;
-
-      await sendBotMsg(token, cUid, prof, mainKb, TG_EFFECTS.HEART);
-      return res.status(200).send("OK");
-    }
-
-    // ---- DAILY 💎 BONUS WITH STREAK (GIVES DIAMONDS ONLY — NEVER ₹!) ----
-    if (text === "🎁 Daily 💎 Bonus" || text === "🎁 Daily Bonus") {
-      p.state = "IDLE";
-      const now = Date.now();
-      const last = numOrDef(p.lastDaily, 0);
-      const dayMs = 24 * 60 * 60 * 1000;
-      if (now - last < dayMs) {
-        const rem = dayMs - (now - last);
-        const hrs = Math.floor(rem / (1000 * 60 * 60));
-        const mins = Math.floor((rem % (1000 * 60 * 60)) / (1000 * 60));
-        await savePlayerState(dbUrl, basePath, cUid, p);
-        await sendBotMsg(token, cUid, `⏳ <b>DAILY 💎 BONUS COOLDOWN</b>\nNext claim in: <code>${hrs}h ${mins}m</code>`, mainKb);
-        return res.status(200).send("OK");
-      }
-
-      // Reset streak if missed > 48h, otherwise increment up to Day 7 bonus!
-      const streak = (last > 0 && now - last < 48 * 60 * 60 * 1000) ? numOrDef(p.dailyStreak, 0) + 1 : 1;
-      const streakExtra = Math.min(5, streak - 1);
-      const totalGain = Number((dailyDiamonds + streakExtra).toFixed(1));
-
-      p.dailyStreak = streak;
-      p.lastDaily = now;
-      p.diamonds = Number((numOrDef(p.diamonds, 0) + totalGain).toFixed(1));
-      addHistory(p, `🎁 Daily Bonus (Day ${streak}): +${fmtDia(totalGain)} 💎`);
-      await savePlayerState(dbUrl, basePath, cUid, p);
-
       await sendBotMsg(
         token,
         cUid,
-        `╔══════════════════════════╗\n` +
-          `  🎁 <b>DAILY 💎 CLAIMED!</b>\n` +
-          `╚══════════════════════════╝\n\n` +
-          `🔥 <b>Daily Streak:</b> <code>Day ${streak}</code> (+${streakExtra} Streak Bonus!)\n` +
-          `💎 <b>Added:</b> <code>+${fmtDia(totalGain)} 💎</code>\n` +
-          `💎 <b>Total Diamonds:</b> <code>${fmtDia(p.diamonds)} 💎</code>`,
-        mainKb,
-        TG_EFFECTS.PARTY
-      );
-      return res.status(200).send("OK");
-    }
-
-    if (text === "👥 Refer & Earn 💎" || text === "👥 Refer & Earn") {
-      p.state = "IDLE";
-      await savePlayerState(dbUrl, basePath, cUid, p);
-      const link = `https://t.me/${b.username || "bot"}?start=REF_${cUid}`;
-      await sendBotMsg(
-        token,
-        cUid,
-        `👥 <b>REFER & EARN 💎 DIAMONDS</b>\n━━━━━━━━━━━━━━━━━━━━\n🔗 <b>Your Invite Link:</b>\n<code>${link}</code>\n\n💎 <b>Per Referral Reward:</b> <code>+${fmtDia(referDiamonds)} 💎</code>\n👥 <b>Total Referrals:</b> <code>${numOrDef(p.referrals, 0)} Friends</code>\n\n<i>Share your link! Earn ${fmtDia(referDiamonds)} 💎 for every friend who joins!</i>`,
+        `╔══════════════════════════╗\n   👤 <b>MY ACCOUNT PROFILE</b>\n╚══════════════════════════╝\n\n🧑 <b>Name:</b> ${escHtml(cName)}\n🆔 <b>ID:</b> <code>${cUid}</code>\n🏅 <b>Rank:</b> ${getUserRankBadge(p.totalOrdersCount)} ${isVip ? "• 👑 VIP" : ""}\n━━━━━━━━━━━━━━━━━━━━━━━\n💰 <b>₹ Wallet:</b> <code>₹${fmtRs(p.balance)}</code>\n💎 <b>Diamonds:</b> <code>${fmtDia(p.diamonds)} 💎</code>\n🔓 <b>Unlocked:</b> <code>${uCount}</code>` + (isVip ? ` | ⚡ <b>Auto:</b> <code>${autoCount}</code>` : "") + `\n📦 <b>Orders:</b> <code>${numOrDef(p.totalOrdersCount, 0)}</code> | 🔥 <b>Streak:</b> <code>Day ${numOrDef(p.dailyStreak, 0)}</code>\n👥 <b>Referrals:</b> <code>${numOrDef(p.referrals, 0)}</code>`,
         mainKb,
         TG_EFFECTS.HEART
       );
       return res.status(200).send("OK");
     }
 
-    if (text === "🎟️ Redeem Code") {
+    if (text === "🎁 Daily 💎 Bonus" || text === "🎁 Daily Bonus") {
+      p.state = "IDLE";
+      const now = Date.now(), last = numOrDef(p.lastDaily, 0), dayMs = 24 * 60 * 60 * 1000;
+      if (now - last < dayMs) {
+        const rem = dayMs - (now - last);
+        await savePlayerState(dbUrl, basePath, cUid, p);
+        await sendBotMsg(token, cUid, `⏳ <b>DAILY 💎 COOLDOWN:</b> <code>${Math.floor(rem / 3600000)}h ${Math.floor((rem % 3600000) / 60000)}m</code>`, mainKb);
+        return res.status(200).send("OK");
+      }
+      const streak = (last > 0 && now - last < 48 * 60 * 60 * 1000) ? numOrDef(p.dailyStreak, 0) + 1 : 1;
+      const streakExtra = Math.min(5, streak - 1);
+      const totalGain = Number((dailyDiamonds + streakExtra).toFixed(1));
+      p.dailyStreak = streak; p.lastDaily = now;
+      p.diamonds = Number((numOrDef(p.diamonds, 0) + totalGain).toFixed(1));
+      addHistory(p, `🎁 Daily Bonus (Day ${streak}): +${fmtDia(totalGain)} 💎`);
+      await savePlayerState(dbUrl, basePath, cUid, p);
+      await sendBotMsg(token, cUid, `🎁 <b>DAILY 💎 CLAIMED!</b>\n🔥 Streak: <code>Day ${streak}</code> (+${streakExtra} Bonus)\n💎 Added: <code>+${fmtDia(totalGain)} 💎</code>\n💎 Total: <code>${fmtDia(p.diamonds)} 💎</code>`, mainKb, TG_EFFECTS.PARTY);
+      return res.status(200).send("OK");
+    }
+
+    if (text === "👥 Refer & Earn 💎" || text === "👥 Refer & Earn") {
+      p.state = "IDLE"; await savePlayerState(dbUrl, basePath, cUid, p);
+      const link = `https://t.me/${b.username || "bot"}?start=REF_${cUid}`;
+      await sendBotMsg(token, cUid, `👥 <b>REFER & EARN 💎</b>\n━━━━━━━━━━━━━━━━━━━━\n🔗 <code>${link}</code>\n\n💎 Reward: <code>+${fmtDia(referDiamonds)} 💎 / Friend</code>\n👥 Total Referrals: <code>${numOrDef(p.referrals, 0)}</code>`, mainKb, TG_EFFECTS.HEART);
+      return res.status(200).send("OK");
+    }
+
+    if (text === "🎟️ Redeem Gift Code" || text === "🎟️ Redeem Code") {
       p.state = "WAIT_REDEEM_CODE";
       await savePlayerState(dbUrl, basePath, cUid, p);
-      await sendBotMsg(token, cUid, `🎟️ <b>REDEEM 💎 PROMO CODE</b>\n👇 <b>Send your Gift / Promo Code below:</b>`, buildCancelKeyboard());
+      await sendBotMsg(token, cUid, `🎟️ <b>REDEEM GIFT CODE (₹ / 💎)</b>\n👇 Send your Gift Code below (or open a Gift Link directly!):`, buildCancelKeyboard());
       return res.status(200).send("OK");
     }
 
     if (text === "💳 Top Up ₹" || text === "💳 Top Up") {
-      const upiId = b.upiId || "Not Configured Yet";
-      const qrPhoto = b.qrPhoto || "";
       p.state = "WAIT_TOPUP_AMOUNT";
       await savePlayerState(dbUrl, basePath, cUid, p);
-
-      const caption =
-        `╔══════════════════════════╗\n` +
-        `   💳 <b>TOP UP ₹ WALLET</b>\n` +
-        `╚══════════════════════════╝\n\n` +
-        `🏦 <b>UPI ID:</b> <code>${escHtml(upiId)}</code>\n` +
-        `🔓 <b>Channel Unlock:</b> <code>₹${fmtRs(chUnlockPrice)} = 1 Channel</code>\n` +
-        `💎 <b>Diamond Rate:</b> <code>₹1 = ${fmtDia(diaPerRs)} 💎</code>\n` +
-        (isVip ? `⚡ <b>VIP Auto Channel:</b> <code>₹${fmtRs(autoChannelPrice)}</code>\n` : "") +
-        `\n📌 <b>STEP 1 OF 2:</b> Scan QR or pay to UPI ID above, then <b>send the exact ₹ Amount you paid</b> below (e.g. <code>10</code>):`;
-
-      if (qrPhoto) await sendBotPhoto(token, cUid, qrPhoto, caption, buildCancelKeyboard());
+      const caption = `╔══════════════════════════╗\n   💳 <b>TOP UP ₹ WALLET</b>\n╚══════════════════════════╝\n\n🏦 <b>UPI ID:</b> <code>${escHtml(b.upiId || "Not Set")}</code>\n🔓 <b>Channel Unlock:</b> <code>₹${fmtRs(chUnlockPrice)}</code> | 💎 <b>Rate:</b> <code>₹1 = ${fmtDia(diaPerRs)} 💎</code>\n\n📌 <b>STEP 1 OF 2:</b> Pay via QR/UPI & send the ₹ Amount paid below:`;
+      if (b.qrPhoto) await sendBotPhoto(token, cUid, b.qrPhoto, caption, buildCancelKeyboard());
       else await sendBotMsg(token, cUid, caption, buildCancelKeyboard());
       return res.status(200).send("OK");
     }
@@ -1740,12 +1561,12 @@ export default async function handler(req, res) {
     if (text === "ℹ️ Help / Support") {
       p.state = "WAIT_SUPPORT_MSG";
       await savePlayerState(dbUrl, basePath, cUid, p);
-      await sendBotMsg(token, cUid, `ℹ️ <b>HELP & SUPPORT DESK</b>\n━━━━━━━━━━━━━━━━━━━━\n👇 Type your message below — Admin will reply directly!`, buildCancelKeyboard());
+      await sendBotMsg(token, cUid, `ℹ️ <b>HELP & SUPPORT</b>\n👇 Send your message below — Admin will reply directly!`, buildCancelKeyboard());
       return res.status(200).send("OK");
     }
 
     // ========================================================================
-    // 4. ADMIN PANEL MENU BUTTONS
+    // 4. ADMIN PANEL MENU BUTTONS (INCLUDES ₹ + 💎 + LINK GIFT CODE MANAGER!)
     // ========================================================================
     if (isAdm) {
       if (text === "👑 Admin Panel" || text === "/admin") {
@@ -1754,108 +1575,101 @@ export default async function handler(req, res) {
         await sendBotMsg(
           token,
           cUid,
-          `╔══════════════════════════╗\n` +
-            `  👑 <b>MASTER ADMIN PANEL</b>\n` +
-            `╚══════════════════════════╝\n\n` +
-            `🔓 <b>Channel Unlock:</b> <code>₹${fmtRs(chUnlockPrice)}</code> (Top-Up ₹)\n` +
-            `💎 <b>Per-Post Cost:</b> <code>${fmtDia(postDiamondCost)} 💎</code> | 💱 <b>Rate:</b> <code>₹1 = ${fmtDia(diaPerRs)} 💎</code>\n` +
-            `⚡ <b>VIP Auto Price:</b> <code>₹${fmtRs(autoChannelPrice)}</code> | 👑 <b>VIPs:</b> <code>${(b.vipUsers || []).length}</code>\n` +
-            `🎁 <b>Daily:</b> <code>${fmtDia(dailyDiamonds)} 💎</code> | 👥 <b>Refer:</b> <code>${fmtDia(referDiamonds)} 💎</code>\n` +
-            `💳 <b>UPI ID:</b> <code>${escHtml(b.upiId || "Not Set")}</code>`,
+          `╔══════════════════════════╗\n  👑 <b>MASTER ADMIN PANEL</b>\n╚══════════════════════════╝\n\n🔓 <b>Unlock:</b> <code>₹${fmtRs(chUnlockPrice)}</code> | 💎 <b>Post:</b> <code>${fmtDia(postDiamondCost)} 💎</code> | 💱 <code>₹1=${fmtDia(diaPerRs)}💎</code>\n🎟️ <b>Active Gift Codes:</b> <code>${Object.keys(giftCodesMap).length}</code>\n⚡ <b>VIP Auto:</b> <code>₹${fmtRs(autoChannelPrice)}</code> | 👑 <b>VIPs:</b> <code>${(b.vipUsers || []).length}</code>\n💳 <b>UPI ID:</b> <code>${escHtml(b.upiId || "Not Set")}</code>`,
           buildAdminKeyboard(),
           TG_EFFECTS.FIRE
         );
         return res.status(200).send("OK");
       }
 
-      if (text === "💎 Set Post 💎 Cost") {
-        p.state = "ADM_SET_POST_DIA";
+      // ---- NEW: CREATE GIFT CODE (₹, 💎, OR BOTH + DIRECT LINK!) ----
+      if (text === "🎟️ Create Gift Code" || text === "🎟️ Create 💎 Code") {
+        p.state = "ADM_CODE_TYPE";
         await savePlayerState(dbUrl, basePath, cUid, p);
-        await sendBotMsg(token, cUid, `💎 <b>SET PER-POST DIAMOND COST</b>\nCurrent: <code>${fmtDia(postDiamondCost)} 💎 / Post</code>\n👇 Send new 💎 cost per post (e.g. <code>1</code> or <code>2</code>):`, buildCancelKeyboard());
+        await sendBotMsg(
+          token,
+          cUid,
+          `🎟️ <b>CREATE GIFT CODE & SHAREABLE LINK (STEP 1 OF 4)</b>\n━━━━━━━━━━━━━━━━━━━━\n👇 <b>Select what reward this Gift Code will give:</b>`,
+          buildGiftTypeKeyboard()
+        );
         return res.status(200).send("OK");
       }
 
-      if (text === "💱 Set ₹ to 💎 Rate") {
-        p.state = "ADM_SET_DIA_RATE";
+      // ---- NEW: LIST & DELETE GIFT CODES WITH DIRECT LINKS ----
+      if (text === "📋 Gift Codes List") {
+        const keys = Object.keys(giftCodesMap);
+        if (keys.length === 0) {
+          await sendBotMsg(token, cUid, `📭 <b>No Gift Codes created yet!</b> Tap <b>🎟️ Create Gift Code</b> to make one.`, buildAdminKeyboard());
+          return res.status(200).send("OK");
+        }
+        p.state = "ADM_DEL_GIFT_CODE";
         await savePlayerState(dbUrl, basePath, cUid, p);
-        await sendBotMsg(token, cUid, `💱 <b>SET ₹1 TO 💎 EXCHANGE RATE</b>\nCurrent: <code>₹1 = ${fmtDia(diaPerRs)} 💎</code>\n👇 Send how many 💎 users get per ₹1 (e.g. <code>10</code>):`, buildCancelKeyboard());
+        let sb = `📋 <b>ACTIVE GIFT CODES & LINKS (${keys.length})</b>\n━━━━━━━━━━━━━━━━━━━━\n\n`;
+        keys.slice(0, 15).forEach((k, i) => {
+          const g = giftCodesMap[k];
+          const usedC = Array.isArray(g.used) ? g.used.length : 0;
+          const link = buildGiftDeepLink(b, k);
+          sb += `<b>[${i + 1}] <code>${escHtml(k)}</code></b> — 🎁 <b>${describeGiftReward(g)}</b>\n ┣ 👥 Claimed: <code>${usedC} / ${numOrDef(g.max, 1)}</code>\n ┗ 🔗 <code>${link}</code>\n\n`;
+        });
+        sb += `👇 <i>To DELETE a Gift Code, send its Code Name now (or tap ❌ Cancel):</i>`;
+        await sendBotMsg(token, cUid, sb, buildCancelKeyboard());
         return res.status(200).send("OK");
       }
 
-      if (text === "💎 Add / Cut User 💎") {
-        p.state = "ADM_MOD_DIA_UID";
-        await savePlayerState(dbUrl, basePath, cUid, p);
-        await sendBotMsg(token, cUid, `💎 <b>STEP 1 OF 2: Send Target User's Telegram ID:</b>`, buildCancelKeyboard());
-        return res.status(200).send("OK");
-      }
-
-      if (text === "👑 Add / Remove VIP") {
-        p.state = "ADM_TOGGLE_VIP_UID";
-        await savePlayerState(dbUrl, basePath, cUid, p);
-        await sendBotMsg(token, cUid, `👑 <b>Send Target User ID to Grant or Remove VIP:</b>`, buildCancelKeyboard());
-        return res.status(200).send("OK");
-      }
+      if (text === "💎 Set Post 💎 Cost") { p.state = "ADM_SET_POST_DIA"; await savePlayerState(dbUrl, basePath, cUid, p); await sendBotMsg(token, cUid, `💎 Current: <code>${fmtDia(postDiamondCost)} 💎</code>\n👇 Send new 💎 cost per post:`, buildCancelKeyboard()); return res.status(200).send("OK"); }
+      if (text === "💱 Set ₹ to 💎 Rate") { p.state = "ADM_SET_DIA_RATE"; await savePlayerState(dbUrl, basePath, cUid, p); await sendBotMsg(token, cUid, `💱 Current: <code>₹1 = ${fmtDia(diaPerRs)} 💎</code>\n👇 Send new 💎 per ₹1:`, buildCancelKeyboard()); return res.status(200).send("OK"); }
+      if (text === "💎 Add / Cut User 💎") { p.state = "ADM_MOD_DIA_UID"; await savePlayerState(dbUrl, basePath, cUid, p); await sendBotMsg(token, cUid, `💎 STEP 1 OF 2: Send Target User ID:`, buildCancelKeyboard()); return res.status(200).send("OK"); }
+      if (text === "👑 Add / Remove VIP") { p.state = "ADM_TOGGLE_VIP_UID"; await savePlayerState(dbUrl, basePath, cUid, p); await sendBotMsg(token, cUid, `👑 Send Target User ID to Grant/Remove VIP:`, buildCancelKeyboard()); return res.status(200).send("OK"); }
 
       if (text === "👑 VIP Users List") {
         const vList = Array.isArray(b.vipUsers) ? b.vipUsers : [];
         let sb = `👑 <b>VIP MEMBERS (${vList.length})</b>\n━━━━━━━━━━━━━━━━━━━━\n`;
-        if (vList.length === 0) sb += `📭 No VIP users added yet.`;
+        if (vList.length === 0) sb += `📭 No VIP users.`;
         else vList.forEach((vId, idx) => { const vp = players[vId]; sb += `${idx + 1}. <code>${vId}</code> — ${vp ? escHtml(vp.name) : "VIP"} (₹${vp ? fmtRs(vp.balance) : 0} | ${vp ? fmtDia(vp.diamonds) : 0} 💎)\n`; });
         await sendBotMsg(token, cUid, sb, buildAdminKeyboard());
         return res.status(200).send("OK");
       }
 
-      if (text === "💲 Set Auto Channel ₹") { p.state = "ADM_SET_AUTO_CH_PRICE"; await savePlayerState(dbUrl, basePath, cUid, p); await sendBotMsg(token, cUid, `💲 Current: ₹${fmtRs(autoChannelPrice)}\n👇 Send new VIP Auto Channel ₹ price:`, buildCancelKeyboard()); return res.status(200).send("OK"); }
+      if (text === "💲 Set Auto Channel ₹") { p.state = "ADM_SET_AUTO_CH_PRICE"; await savePlayerState(dbUrl, basePath, cUid, p); await sendBotMsg(token, cUid, `💲 Current: ₹${fmtRs(autoChannelPrice)}\n👇 Send new VIP Auto Channel ₹:`, buildCancelKeyboard()); return res.status(200).send("OK"); }
 
       if (text === "📋 Auto Channels List") {
         const keys = Object.keys(autoChannels);
-        if (keys.length === 0) { await sendBotMsg(token, cUid, `📭 No Auto Channels registered yet.`, buildAdminKeyboard()); return res.status(200).send("OK"); }
-        p.state = "ADM_REMOVE_AUTO_CH";
-        await savePlayerState(dbUrl, basePath, cUid, p);
-        let sb = `🤖 <b>AUTO CHANNELS (${keys.length})</b>\n━━━━━━━━━━━━━━━━━━━━\n`;
-        keys.forEach((k, i) => { const ac = autoChannels[k]; sb += `[${i + 1}] ${ac.isPrivate ? "🔒" : "📢"} <code>${escHtml(ac.channelKey)}</code> | 👤 <code>${ac.ownerUid}</code> | 📦 ${numOrDef(ac.totalAutoPosts, 0)}\n`; });
-        sb += `\n👇 Send <code>@username</code> or <code>-100...</code> to remove, or Cancel:`;
+        if (keys.length === 0) { await sendBotMsg(token, cUid, `📭 No Auto Channels.`, buildAdminKeyboard()); return res.status(200).send("OK"); }
+        p.state = "ADM_REMOVE_AUTO_CH"; await savePlayerState(dbUrl, basePath, cUid, p);
+        let sb = `🤖 <b>AUTO CHANNELS (${keys.length})</b>\n`;
+        keys.forEach((k, i) => { const ac = autoChannels[k]; sb += `[${i + 1}] ${ac.isPrivate ? "🔒" : "📢"} <code>${escHtml(ac.channelKey)}</code> | 👤 <code>${ac.ownerUid}</code>\n`; });
+        sb += `\n👇 Send <code>@username</code> or <code>-100...</code> to remove:`;
         await sendBotMsg(token, cUid, sb, buildCancelKeyboard());
         return res.status(200).send("OK");
       }
 
       if (text === "📢 Add Public Channel") { p.state = "ADM_ADD_PUB_CH"; await savePlayerState(dbUrl, basePath, cUid, p); await sendBotMsg(token, cUid, `📢 Send Public Channel <code>@username</code>:`, buildCancelKeyboard()); return res.status(200).send("OK"); }
       if (text === "🔒 Add Private Channel") { p.state = "ADM_ADD_PRIV_ID"; await savePlayerState(dbUrl, basePath, cUid, p); await sendBotMsg(token, cUid, `🔒 STEP 1 OF 2: Send Private Channel Chat ID (<code>-100...</code>):`, buildCancelKeyboard()); return res.status(200).send("OK"); }
-
       if (text === "📋 Force Channel List") {
         const chs = Array.isArray(b.channels) ? b.channels : [];
-        let sb = `📋 <b>FORCE-JOIN CHANNELS (${chs.length})</b>\n━━━━━━━━━━━━━━━━━━━━\n`;
-        if (chs.length === 0) sb += `📭 None configured.`;
-        else chs.forEach((c, i) => { sb += `${i + 1}. <code>${escHtml(c.chatId)}</code> — ${escHtml(c.link || "")}\n`; });
+        let sb = `📋 <b>FORCE-JOIN CHANNELS (${chs.length})</b>\n`;
+        if (chs.length === 0) sb += `📭 None.`; else chs.forEach((c, i) => { sb += `${i + 1}. <code>${escHtml(c.chatId)}</code> — ${escHtml(c.link || "")}\n`; });
         await sendBotMsg(token, cUid, sb, buildAdminKeyboard());
         return res.status(200).send("OK");
       }
-
       if (text === "🗑️ Remove Force Channel") { p.state = "ADM_REM_FORCE_CH"; await savePlayerState(dbUrl, basePath, cUid, p); await sendBotMsg(token, cUid, `🗑️ Send Channel ID/@username or <code>ALL</code>:`, buildCancelKeyboard()); return res.status(200).send("OK"); }
-      if (text === "💲 Set Channel ₹ Price") { p.state = "ADM_SET_CH_PRICE"; await savePlayerState(dbUrl, basePath, cUid, p); await sendBotMsg(token, cUid, `💲 Send new Manual Channel Unlock ₹ Price (e.g. <code>1</code>):`, buildCancelKeyboard()); return res.status(200).send("OK"); }
-      if (text === "👥 Set Refer 💎 Bonus") { p.state = "ADM_SET_REFER"; await savePlayerState(dbUrl, basePath, cUid, p); await sendBotMsg(token, cUid, `👥 Send new Referral Bonus in 💎 Diamonds (e.g. <code>5</code>):`, buildCancelKeyboard()); return res.status(200).send("OK"); }
-      if (text === "🎁 Set Daily 💎 Bonus") { p.state = "ADM_SET_DAILY"; await savePlayerState(dbUrl, basePath, cUid, p); await sendBotMsg(token, cUid, `🎁 Send new Daily Bonus in 💎 Diamonds (e.g. <code>3</code>):`, buildCancelKeyboard()); return res.status(200).send("OK"); }
-      if (text === "🎟️ Create 💎 Code") { p.state = "ADM_CODE_NAME"; await savePlayerState(dbUrl, basePath, cUid, p); await sendBotMsg(token, cUid, `🎟️ STEP 1 OF 3: Send Promo Code Name (e.g. <code>GEM10</code>):`, buildCancelKeyboard()); return res.status(200).send("OK"); }
+      if (text === "💲 Set Channel ₹ Price") { p.state = "ADM_SET_CH_PRICE"; await savePlayerState(dbUrl, basePath, cUid, p); await sendBotMsg(token, cUid, `💲 Send new Channel Unlock ₹ Price:`, buildCancelKeyboard()); return res.status(200).send("OK"); }
+      if (text === "👥 Set Refer 💎 Bonus") { p.state = "ADM_SET_REFER"; await savePlayerState(dbUrl, basePath, cUid, p); await sendBotMsg(token, cUid, `👥 Send new Referral Bonus in 💎:`, buildCancelKeyboard()); return res.status(200).send("OK"); }
+      if (text === "🎁 Set Daily 💎 Bonus") { p.state = "ADM_SET_DAILY"; await savePlayerState(dbUrl, basePath, cUid, p); await sendBotMsg(token, cUid, `🎁 Send new Daily Bonus in 💎:`, buildCancelKeyboard()); return res.status(200).send("OK"); }
       if (text === "💳 Set QR & UPI ID") { p.state = "ADM_SET_UPI"; await savePlayerState(dbUrl, basePath, cUid, p); await sendBotMsg(token, cUid, `💳 STEP 1 OF 2: Send Admin UPI ID:`, buildCancelKeyboard()); return res.status(200).send("OK"); }
       if (text === "💰 Add / Cut User ₹") { p.state = "ADM_MOD_UID"; await savePlayerState(dbUrl, basePath, cUid, p); await sendBotMsg(token, cUid, `💰 STEP 1 OF 2: Send Target User ID:`, buildCancelKeyboard()); return res.status(200).send("OK"); }
-      if (text === "🚫 Ban / Unban User") { p.state = "ADM_BAN_UID"; await savePlayerState(dbUrl, basePath, cUid, p); await sendBotMsg(token, cUid, `🚫 Send Target User ID to Ban/Unban:`, buildCancelKeyboard()); return res.status(200).send("OK"); }
+      if (text === "🚫 Ban / Unban User") { p.state = "ADM_BAN_UID"; await savePlayerState(dbUrl, basePath, cUid, p); await sendBotMsg(token, cUid, `🚫 Send Target User ID:`, buildCancelKeyboard()); return res.status(200).send("OK"); }
       if (text === "📢 Broadcast All") { p.state = "ADM_BCAST"; await savePlayerState(dbUrl, basePath, cUid, p); await sendBotMsg(token, cUid, `📢 Send Broadcast Message:`, buildCancelKeyboard()); return res.status(200).send("OK"); }
-
       if (text === "📊 Bot Stats") {
         const allU = Object.values(players);
         const totalTopup = allU.reduce((acc, u) => acc + numOrDef(u?.totalTopupRs, 0), 0);
-        await sendBotMsg(
-          token,
-          cUid,
-          `📊 <b>LIVE BOT STATISTICS</b>\n━━━━━━━━━━━━━━━━━━━━\n👥 <b>Users:</b> <code>${allU.length}</code> | 👑 <b>VIPs:</b> <code>${(b.vipUsers || []).length}</code>\n🤖 <b>Auto Channels:</b> <code>${Object.keys(autoChannels).length}</code> | 📦 <b>Orders:</b> <code>${numOrDef(b.totalOrders, 0)}</code>\n💳 <b>Total Top-Up ₹:</b> <code>₹${fmtRs(totalTopup)}</code>\n🔓 <b>Unlock Rate:</b> <code>₹${fmtRs(chUnlockPrice)}</code> | 💎 <b>Post Cost:</b> <code>${fmtDia(postDiamondCost)} 💎</code>`,
-          buildAdminKeyboard()
-        );
+        await sendBotMsg(token, cUid, `📊 <b>BOT STATS</b>\n👥 Users: <code>${allU.length}</code> | 👑 VIPs: <code>${(b.vipUsers || []).length}</code>\n🤖 Auto Channels: <code>${Object.keys(autoChannels).length}</code> | 🎟️ Gift Codes: <code>${Object.keys(giftCodesMap).length}</code>\n📦 Orders: <code>${numOrDef(b.totalOrders, 0)}</code> | 💳 Top-Ups: <code>₹${fmtRs(totalTopup)}</code>`, buildAdminKeyboard());
         return res.status(200).send("OK");
       }
     }
 
     // ========================================================================
-    // 5. MULTI-STEP WORKFLOWS (TOP-UP, VIP AUTO, COMBO, REACTION, VIEWS, POLL, LINE)
+    // 5. MULTI-STEP WORKFLOWS
     // ========================================================================
     const st = String(p.state || "IDLE").toUpperCase();
 
@@ -1866,292 +1680,286 @@ export default async function handler(req, res) {
       if (text.length < 4) { await sendBotMsg(token, cUid, `⚠️ Send valid 12-Digit UTR:`, buildCancelKeyboard()); return res.status(200).send("OK"); }
       const amt = numOrDef(p.tempTopupAmt, 10);
       p.state = "IDLE"; p.tempTopupAmt = 0; p.tempTopupTime = 0;
-
       const reqId = "TOP" + Math.floor(100000 + Math.random() * 900000);
       const reqObj = { id: reqId, userId: cUid, userName: cName, username: cUname, amount: amt, utr: text, status: "PENDING", date: timeStampStr() };
       addHistory(p, `⏳ Top-Up (#${reqId}): ₹${fmtRs(amt)}`);
-
       await Promise.all([
         savePlayerState(dbUrl, basePath, cUid, p),
         fbRequest(dbUrl, `${basePath}/topupRequests/${reqId}`, "PUT", reqObj),
-        sendBotMsg(token, cUid, `✅ <b>TOP-UP SUBMITTED (#${reqId})!</b>\n💰 ₹${fmtRs(amt)} | 🧾 UTR: <code>${escHtml(text)}</code>\n⏳ <i>Admin will verify & credit your ₹ Wallet shortly!</i>`, mainKb),
-        sendBotMsg(token, ownerId, `💳 <b>NEW TOP-UP REQUEST (#${reqId})</b>\n━━━━━━━━━━━━━━━━━━━━\n👤 ${escHtml(cName)} (${cUname ? "@" + escHtml(cUname) : "None"} | <code>${cUid}</code>)\n💰 Amount: <code>₹${fmtRs(amt)}</code> | 🧾 UTR: <code>${escHtml(text)}</code>`, {
-          inline_keyboard: [[{ text: `✅ Approve +₹${fmtRs(amt)}`, callback_data: `TOPUP_OK|${reqId}` }, { text: "❌ Reject", callback_data: `TOPUP_NO|${reqId}` }]]
-        }, TG_EFFECTS.FIRE)
+        sendBotMsg(token, cUid, `✅ <b>TOP-UP SUBMITTED (#${reqId})!</b>\n💰 ₹${fmtRs(amt)} | 🧾 UTR: <code>${escHtml(text)}</code>`, mainKb),
+        sendBotMsg(token, ownerId, `💳 <b>NEW TOP-UP (#${reqId})</b>\n👤 ${escHtml(cName)} (<code>${cUid}</code>)\n💰 ₹${fmtRs(amt)} | UTR: <code>${escHtml(text)}</code>`, { inline_keyboard: [[{ text: `✅ Approve +₹${fmtRs(amt)}`, callback_data: `TOPUP_OK|${reqId}` }, { text: "❌ Reject", callback_data: `TOPUP_NO|${reqId}` }]] }, TG_EFFECTS.FIRE)
       ]);
       return res.status(200).send("OK");
     }
 
     if (st === "WAIT_TOPUP_AMOUNT") {
       const amt = parseFloat(text);
-      if (isNaN(amt) || amt <= 0) { await sendBotMsg(token, cUid, `⚠️ Send numeric ₹ amount (e.g. <code>10</code>):`, buildCancelKeyboard()); return res.status(200).send("OK"); }
+      if (isNaN(amt) || amt <= 0) { await sendBotMsg(token, cUid, `⚠️ Send numeric ₹ amount:`, buildCancelKeyboard()); return res.status(200).send("OK"); }
       p.tempTopupAmt = amt; p.tempTopupTime = Date.now(); p.state = "WAIT_TOPUP_UTR";
       await savePlayerState(dbUrl, basePath, cUid, p);
-      await sendBotMsg(token, cUid, `🧾 <b>STEP 2 OF 2: SEND 12-DIGIT UTR / REF NO</b>\n💰 Paid: <code>₹${fmtRs(amt)}</code>`, buildCancelKeyboard());
+      await sendBotMsg(token, cUid, `🧾 <b>STEP 2 OF 2: SEND 12-DIGIT UTR</b> (Paid ₹${fmtRs(amt)}):`, buildCancelKeyboard());
       return res.status(200).send("OK");
     }
 
-    // ---- VIP AUTO CHANNEL SETUP ----
     if (st === "WAIT_VIP_AUTO_CH_INPUT") {
       const rawCh = forwardedChannelKey || extractChannelKey(text);
-      if (!rawCh) { await sendBotMsg(token, cUid, `❌ Send Public <code>@username</code>, Private ID (<code>-100...</code>), or forward a post:`, buildCancelKeyboard()); return res.status(200).send("OK"); }
-
+      if (!rawCh) { await sendBotMsg(token, cUid, `❌ Invalid channel! Send <code>@username</code>, <code>-100...</code>, or forward a post:`, buildCancelKeyboard()); return res.status(200).send("OK"); }
       const botNumericId = Number(String(token).split(":")[0]);
       const memberCheck = await tgPost(token, "getChatMember", { chat_id: rawCh, user_id: botNumericId });
       if (!memberCheck || !memberCheck.ok || !memberCheck.result || memberCheck.result.status !== "administrator") {
-        await sendBotMsg(token, cUid, `⚠️ <b>BOT IS NOT ADMIN IN ${escHtml(rawCh)}!</b>\nMake <b>@${escHtml(b.username || "Bot")}</b> Admin first, then send again:`, buildCancelKeyboard());
+        await sendBotMsg(token, cUid, `⚠️ Make <b>@${escHtml(b.username || "Bot")}</b> Admin in ${escHtml(rawCh)} first, then resend:`, buildCancelKeyboard());
         return res.status(200).send("OK");
       }
-
       const chatRes = await tgPost(token, "getChat", { chat_id: rawCh });
       const chatInfo = chatRes && chatRes.ok ? chatRes.result : {};
       const isPriv = !chatInfo.username;
       let autoInviteLink = "";
       if (isPriv) {
         autoInviteLink = await generatePrivateInviteLink(token, chatInfo.id || rawCh);
-        if (!autoInviteLink) {
-          await sendBotMsg(token, cUid, `⚠️ Enable <b>"Invite Users via Link"</b> permission for @${escHtml(b.username || "Bot")} in your Private Channel, then resend!`, buildCancelKeyboard());
-          return res.status(200).send("OK");
-        }
+        if (!autoInviteLink) { await sendBotMsg(token, cUid, `⚠️ Enable <b>"Invite Users via Link"</b> permission for @${escHtml(b.username || "Bot")}, then resend!`, buildCancelKeyboard()); return res.status(200).send("OK"); }
       }
-
-      p.tempAutoChannelKey = rawCh; p.tempAutoIsPrivate = isPriv; p.tempAutoInviteLink = autoInviteLink;
-      p.state = "WAIT_VIP_AUTO_EMOJI";
+      p.tempAutoChannelKey = rawCh; p.tempAutoIsPrivate = isPriv; p.tempAutoInviteLink = autoInviteLink; p.state = "WAIT_VIP_AUTO_EMOJI";
       await savePlayerState(dbUrl, basePath, cUid, p);
-      await sendBotMsg(token, cUid, `✅ <b>ADMIN VERIFIED (${isPriv ? "🔒 Private" : "📢 Public"})!</b>\n❤️ <b>STEP 2 OF 3: Select Emoji Reactions:</b>`, buildAll73EmojiKeyboard());
+      await sendBotMsg(token, cUid, `✅ <b>ADMIN VERIFIED!</b>\n❤️ STEP 2 OF 3: Select Reactions:`, buildAll73EmojiKeyboard());
       return res.status(200).send("OK");
     }
 
-    if (st === "WAIT_VIP_AUTO_EMOJI") {
-      p.tempAutoEmojiRaw = text || "RANDOM"; p.state = "WAIT_VIP_AUTO_QTY";
-      await savePlayerState(dbUrl, basePath, cUid, p);
-      await sendBotMsg(token, cUid, `🔢 <b>STEP 3 OF 3: How many Auto Views & Reactions per post?</b>`, buildQuantityKeyboard());
-      return res.status(200).send("OK");
-    }
+    if (st === "WAIT_VIP_AUTO_EMOJI") { p.tempAutoEmojiRaw = text || "RANDOM"; p.state = "WAIT_VIP_AUTO_QTY"; await savePlayerState(dbUrl, basePath, cUid, p); await sendBotMsg(token, cUid, `🔢 STEP 3 OF 3: How many Auto Views & Reactions per post?`, buildQuantityKeyboard()); return res.status(200).send("OK"); }
 
     if (st === "WAIT_VIP_AUTO_QTY") {
-      const chKey = p.tempAutoChannelKey || "";
-      const parsedEm = parseEmojiSelectionInput(p.tempAutoEmojiRaw || "RANDOM");
-      const limitCount = parseQuantityInput(text);
-      const qtyDisplay = limitCount ? limitCount : "ALL IDs";
-
-      if (numOrDef(p.balance, 0) < autoChannelPrice) {
-        p.state = "IDLE"; await savePlayerState(dbUrl, basePath, cUid, p);
-        await sendBotMsg(token, cUid, `❌ Need <code>₹${fmtRs(autoChannelPrice)}</code> Top-Up Balance!`, buildOrderSubKeyboard(chUnlockPrice, autoChannelPrice, postDiamondCost, isVip));
-        return res.status(200).send("OK");
-      }
-
+      const chKey = p.tempAutoChannelKey || ""; const parsedEm = parseEmojiSelectionInput(p.tempAutoEmojiRaw || "RANDOM"); const limitCount = parseQuantityInput(text);
+      if (numOrDef(p.balance, 0) < autoChannelPrice) { p.state = "IDLE"; await savePlayerState(dbUrl, basePath, cUid, p); await sendBotMsg(token, cUid, `❌ Need ₹${fmtRs(autoChannelPrice)}!`, buildOrderSubKeyboard(chUnlockPrice, autoChannelPrice, postDiamondCost, isVip)); return res.status(200).send("OK"); }
       const chatInfoRes = await tgPost(token, "getChat", { chat_id: chKey });
       const chatObj = chatInfoRes && chatInfoRes.ok ? chatInfoRes.result : {};
-      const cTitle = chatObj.title || chKey;
-      const unameKey = chatObj.username ? "@" + String(chatObj.username).toLowerCase() : "";
-      const idKey = chatObj.id ? String(chatObj.id) : "";
-      const isPriv = !chatObj.username;
-      let inviteLink = String(p.tempAutoInviteLink || "");
-      if (isPriv && !inviteLink) inviteLink = await generatePrivateInviteLink(token, idKey || chKey);
-      let smmJoined = isPriv && inviteLink ? await joinPrivateChannelWithSmmPanel(inviteLink, limitCount) : false;
+      const cTitle = chatObj.title || chKey, unameKey = chatObj.username ? "@" + String(chatObj.username).toLowerCase() : "", idKey = chatObj.id ? String(chatObj.id) : "", isPriv = !chatObj.username;
+      let inviteLink = String(p.tempAutoInviteLink || ""); if (isPriv && !inviteLink) inviteLink = await generatePrivateInviteLink(token, idKey || chKey);
+      const smmJoined = isPriv && inviteLink ? await joinPrivateChannelWithSmmPanel(inviteLink, limitCount) : false;
 
-      p.balance = Number((numOrDef(p.balance, 0) - autoChannelPrice).toFixed(2));
-      p.state = "IDLE";
-      if (!Array.isArray(p.autoChannels)) p.autoChannels = [];
-      if (!p.autoChannels.includes(chKey)) p.autoChannels.push(chKey);
-      addHistory(p, `⚡ Activated VIP Auto ${chKey}: -₹${fmtRs(autoChannelPrice)}`);
+      p.balance = Number((numOrDef(p.balance, 0) - autoChannelPrice).toFixed(2)); p.state = "IDLE";
+      if (!Array.isArray(p.autoChannels)) p.autoChannels = []; if (!p.autoChannels.includes(chKey)) p.autoChannels.push(chKey);
+      addHistory(p, `⚡ VIP Auto ${chKey}: -₹${fmtRs(autoChannelPrice)}`);
 
-      const autoRecord = {
-        channelKey: chKey, title: cTitle, chatId: idKey, username: unameKey, isPrivate: isPriv, inviteLink, smmJoined,
-        ownerUid: cUid, ownerName: cName, emoji: parsedEm.emoji, emojiList: parsedEm.emojiList, emojiLabel: parsedEm.label,
-        limitCount, pricePaid: autoChannelPrice, totalAutoPosts: 0, active: true, createdAt: timeStampStr()
-      };
-
+      const autoRecord = { channelKey: chKey, title: cTitle, chatId: idKey, username: unameKey, isPrivate: isPriv, inviteLink, smmJoined, ownerUid: cUid, ownerName: cName, emoji: parsedEm.emoji, emojiList: parsedEm.emojiList, emojiLabel: parsedEm.label, limitCount, pricePaid: autoChannelPrice, totalAutoPosts: 0, active: true, createdAt: timeStampStr() };
       const mainKey = sanitizeFirebaseKey(chKey);
       await fbRequest(dbUrl, `${basePath}/autoChannels/${mainKey}`, "PUT", autoRecord);
       if (unameKey && sanitizeFirebaseKey(unameKey) !== mainKey) await fbRequest(dbUrl, `${basePath}/autoChannels/${sanitizeFirebaseKey(unameKey)}`, "PUT", autoRecord);
       if (idKey && sanitizeFirebaseKey(idKey) !== mainKey) await fbRequest(dbUrl, `${basePath}/autoChannels/${sanitizeFirebaseKey(idKey)}`, "PUT", autoRecord);
       await savePlayerState(dbUrl, basePath, cUid, p);
-
-      await sendBotMsg(
-        token,
-        cUid,
-        `🎉 <b>VIP 24/7 AUTO CHANNEL ACTIVATED!</b>\n📢 ${escHtml(cTitle)} (${isPriv ? "🔒 Private" : "📢 Public"})\n❤️ ${escHtml(parsedEm.label)} | 🔢 ${escHtml(qtyDisplay)}\n💸 Deducted: <code>-₹${fmtRs(autoChannelPrice)}</code>`,
-        buildOrderSubKeyboard(chUnlockPrice, autoChannelPrice, postDiamondCost, isVip),
-        TG_EFFECTS.PARTY
-      );
+      await sendBotMsg(token, cUid, `🎉 <b>VIP 24/7 AUTO CHANNEL ACTIVATED!</b>\n📢 ${escHtml(cTitle)} | ❤️ ${escHtml(parsedEm.label)}`, buildOrderSubKeyboard(chUnlockPrice, autoChannelPrice, postDiamondCost, isVip), TG_EFFECTS.PARTY);
       return res.status(200).send("OK");
     }
 
-    // ---- MANUAL UNLOCK CHANNEL ----
     if (st === "WAIT_UNLOCK_CHANNEL") {
       const chKey = forwardedChannelKey || extractChannelKey(text);
       if (!chKey) { await sendBotMsg(token, cUid, `❌ Send valid <code>@username</code> or Post Link:`, buildCancelKeyboard()); return res.status(200).send("OK"); }
-      p.state = "IDLE";
-      await savePlayerState(dbUrl, basePath, cUid, p);
+      p.state = "IDLE"; await savePlayerState(dbUrl, basePath, cUid, p);
       await unlockChannelForUser(dbUrl, basePath, b, p, cUid, chKey, isAdm, isVip);
       return res.status(200).send("OK");
     }
 
-    // ---- FLOW 0: ⚡ COMBO BOOST (VIEWS + REACTIONS) ----
-    if (st === "WAIT_COMBO_LINK") {
-      const chKey = extractChannelKey(text);
-      if (!chKey || !text.includes("t.me/")) { await sendBotMsg(token, cUid, `❌ Send valid Post Link:`, buildCancelKeyboard()); return res.status(200).send("OK"); }
-      if (!isChannelUnlockedByUser(p, chKey)) { p.state = "IDLE"; await savePlayerState(dbUrl, basePath, cUid, p); await sendChannelLockedPrompt(token, cUid, chKey, chUnlockPrice, p.balance); return res.status(200).send("OK"); }
-      p.tempOrderLink = text; p.tempOrderChannel = chKey; p.state = "WAIT_COMBO_EMOJI";
-      await savePlayerState(dbUrl, basePath, cUid, p);
-      await sendBotMsg(token, cUid, `⚡ <b>COMBO (${escHtml(chKey)}) — STEP 2 OF 3</b>\n👇 Select Reactions:`, buildAll73EmojiKeyboard());
-      return res.status(200).send("OK");
-    }
-    if (st === "WAIT_COMBO_EMOJI") {
-      p.tempEmojiRaw = text || "RANDOM"; p.state = "WAIT_COMBO_QTY";
-      await savePlayerState(dbUrl, basePath, cUid, p);
-      await sendBotMsg(token, cUid, `🔢 <b>STEP 3 OF 3: Quantity of Views + Reactions?</b>`, buildQuantityKeyboard());
-      return res.status(200).send("OK");
-    }
-    if (st === "WAIT_COMBO_QTY") {
-      const parsedEm = parseEmojiSelectionInput(p.tempEmojiRaw || "RANDOM");
-      const limitCount = parseQuantityInput(text);
-      p.state = "IDLE";
-      await savePlayerState(dbUrl, basePath, cUid, p);
-      await executeSmmOrderWithDiamonds(dbUrl, basePath, b, p, cUid, `⚡ Combo Boost (${parsedEm.label}) [${limitCount || "ALL"}]`, p.tempOrderLink, p.tempOrderChannel, "combo_boost", parsedEm.emoji, parsedEm.emojiList, "", "LAST", limitCount, comboDiamondCost, isVip, isAdm);
-      return res.status(200).send("OK");
-    }
+    if (st === "WAIT_COMBO_LINK") { const chKey = extractChannelKey(text); if (!chKey || !text.includes("t.me/")) { await sendBotMsg(token, cUid, `❌ Send valid Post Link:`, buildCancelKeyboard()); return res.status(200).send("OK"); } if (!isChannelUnlockedByUser(p, chKey)) { p.state = "IDLE"; await savePlayerState(dbUrl, basePath, cUid, p); await sendChannelLockedPrompt(token, cUid, chKey, chUnlockPrice, p.balance); return res.status(200).send("OK"); } p.tempOrderLink = text; p.tempOrderChannel = chKey; p.state = "WAIT_COMBO_EMOJI"; await savePlayerState(dbUrl, basePath, cUid, p); await sendBotMsg(token, cUid, `⚡ STEP 2 OF 3: Select Reactions:`, buildAll73EmojiKeyboard()); return res.status(200).send("OK"); }
+    if (st === "WAIT_COMBO_EMOJI") { p.tempEmojiRaw = text || "RANDOM"; p.state = "WAIT_COMBO_QTY"; await savePlayerState(dbUrl, basePath, cUid, p); await sendBotMsg(token, cUid, `🔢 STEP 3 OF 3: Quantity?`, buildQuantityKeyboard()); return res.status(200).send("OK"); }
+    if (st === "WAIT_COMBO_QTY") { const pe = parseEmojiSelectionInput(p.tempEmojiRaw || "RANDOM"); const lc = parseQuantityInput(text); p.state = "IDLE"; await savePlayerState(dbUrl, basePath, cUid, p); await executeSmmOrderWithDiamonds(dbUrl, basePath, b, p, cUid, `⚡ Combo Boost (${pe.label}) [${lc || "ALL"}]`, p.tempOrderLink, p.tempOrderChannel, "combo_boost", pe.emoji, pe.emojiList, "", "LAST", lc, comboDiamondCost, isVip, isAdm); return res.status(200).send("OK"); }
 
-    // ---- FLOW 1: ❤️ CHANNEL REACTION ----
-    if (st === "WAIT_REACT_LINK") {
-      const chKey = extractChannelKey(text);
-      if (!chKey || !text.includes("t.me/")) { await sendBotMsg(token, cUid, `❌ Send valid Post Link:`, buildCancelKeyboard()); return res.status(200).send("OK"); }
-      if (!isChannelUnlockedByUser(p, chKey)) { p.state = "IDLE"; await savePlayerState(dbUrl, basePath, cUid, p); await sendChannelLockedPrompt(token, cUid, chKey, chUnlockPrice, p.balance); return res.status(200).send("OK"); }
-      p.tempOrderLink = text; p.tempOrderChannel = chKey; p.state = "WAIT_REACT_EMOJI";
-      await savePlayerState(dbUrl, basePath, cUid, p);
-      await sendBotMsg(token, cUid, `❤️ <b>UNLOCKED (${escHtml(chKey)}) — STEP 2 OF 3</b>\n👇 Select Reaction from All 73+ Emojis:`, buildAll73EmojiKeyboard());
-      return res.status(200).send("OK");
-    }
-    if (st === "WAIT_REACT_EMOJI") {
-      p.tempEmojiRaw = text || "RANDOM"; p.state = "WAIT_REACT_QTY";
-      await savePlayerState(dbUrl, basePath, cUid, p);
-      await sendBotMsg(token, cUid, `🔢 <b>STEP 3 OF 3: How many Reactions?</b>`, buildQuantityKeyboard());
-      return res.status(200).send("OK");
-    }
-    if (st === "WAIT_REACT_QTY") {
-      const parsedEm = parseEmojiSelectionInput(p.tempEmojiRaw || "RANDOM");
-      const limitCount = parseQuantityInput(text);
-      p.state = "IDLE";
-      await savePlayerState(dbUrl, basePath, cUid, p);
-      await executeSmmOrderWithDiamonds(dbUrl, basePath, b, p, cUid, `❤️ Channel Reaction (${parsedEm.label}) [${limitCount || "ALL"}]`, p.tempOrderLink, p.tempOrderChannel, "send_reaction", parsedEm.emoji, parsedEm.emojiList, "", "LAST", limitCount, postDiamondCost, isVip, isAdm);
-      return res.status(200).send("OK");
-    }
+    if (st === "WAIT_REACT_LINK") { const chKey = extractChannelKey(text); if (!chKey || !text.includes("t.me/")) { await sendBotMsg(token, cUid, `❌ Send valid Post Link:`, buildCancelKeyboard()); return res.status(200).send("OK"); } if (!isChannelUnlockedByUser(p, chKey)) { p.state = "IDLE"; await savePlayerState(dbUrl, basePath, cUid, p); await sendChannelLockedPrompt(token, cUid, chKey, chUnlockPrice, p.balance); return res.status(200).send("OK"); } p.tempOrderLink = text; p.tempOrderChannel = chKey; p.state = "WAIT_REACT_EMOJI"; await savePlayerState(dbUrl, basePath, cUid, p); await sendBotMsg(token, cUid, `❤️ STEP 2 OF 3: Select Reactions:`, buildAll73EmojiKeyboard()); return res.status(200).send("OK"); }
+    if (st === "WAIT_REACT_EMOJI") { p.tempEmojiRaw = text || "RANDOM"; p.state = "WAIT_REACT_QTY"; await savePlayerState(dbUrl, basePath, cUid, p); await sendBotMsg(token, cUid, `🔢 STEP 3 OF 3: Quantity?`, buildQuantityKeyboard()); return res.status(200).send("OK"); }
+    if (st === "WAIT_REACT_QTY") { const pe = parseEmojiSelectionInput(p.tempEmojiRaw || "RANDOM"); const lc = parseQuantityInput(text); p.state = "IDLE"; await savePlayerState(dbUrl, basePath, cUid, p); await executeSmmOrderWithDiamonds(dbUrl, basePath, b, p, cUid, `❤️ Channel Reaction (${pe.label}) [${lc || "ALL"}]`, p.tempOrderLink, p.tempOrderChannel, "send_reaction", pe.emoji, pe.emojiList, "", "LAST", lc, postDiamondCost, isVip, isAdm); return res.status(200).send("OK"); }
 
-    // ---- FLOW 2: 👀 POST VIEWS ----
-    if (st === "WAIT_VIEWS_LINK") {
-      const chKey = extractChannelKey(text);
-      if (!chKey || !text.includes("t.me/")) { await sendBotMsg(token, cUid, `❌ Send valid Post Link:`, buildCancelKeyboard()); return res.status(200).send("OK"); }
-      if (!isChannelUnlockedByUser(p, chKey)) { p.state = "IDLE"; await savePlayerState(dbUrl, basePath, cUid, p); await sendChannelLockedPrompt(token, cUid, chKey, chUnlockPrice, p.balance); return res.status(200).send("OK"); }
-      p.tempOrderLink = text; p.tempOrderChannel = chKey; p.state = "WAIT_VIEWS_QTY";
-      await savePlayerState(dbUrl, basePath, cUid, p);
-      await sendBotMsg(token, cUid, `👀 <b>UNLOCKED (${escHtml(chKey)}) — STEP 2 OF 2</b>\n🔢 How many Views?`, buildQuantityKeyboard());
-      return res.status(200).send("OK");
-    }
-    if (st === "WAIT_VIEWS_QTY") {
-      const limitCount = parseQuantityInput(text);
-      p.state = "IDLE";
-      await savePlayerState(dbUrl, basePath, cUid, p);
-      await executeSmmOrderWithDiamonds(dbUrl, basePath, b, p, cUid, `👀 Post Views [${limitCount || "ALL"}]`, p.tempOrderLink, p.tempOrderChannel, "boost_views", "", [], "", "LAST", limitCount, postDiamondCost, isVip, isAdm);
-      return res.status(200).send("OK");
-    }
+    if (st === "WAIT_VIEWS_LINK") { const chKey = extractChannelKey(text); if (!chKey || !text.includes("t.me/")) { await sendBotMsg(token, cUid, `❌ Send valid Post Link:`, buildCancelKeyboard()); return res.status(200).send("OK"); } if (!isChannelUnlockedByUser(p, chKey)) { p.state = "IDLE"; await savePlayerState(dbUrl, basePath, cUid, p); await sendChannelLockedPrompt(token, cUid, chKey, chUnlockPrice, p.balance); return res.status(200).send("OK"); } p.tempOrderLink = text; p.tempOrderChannel = chKey; p.state = "WAIT_VIEWS_QTY"; await savePlayerState(dbUrl, basePath, cUid, p); await sendBotMsg(token, cUid, `🔢 STEP 2 OF 2: How many Views?`, buildQuantityKeyboard()); return res.status(200).send("OK"); }
+    if (st === "WAIT_VIEWS_QTY") { const lc = parseQuantityInput(text); p.state = "IDLE"; await savePlayerState(dbUrl, basePath, cUid, p); await executeSmmOrderWithDiamonds(dbUrl, basePath, b, p, cUid, `👀 Post Views [${lc || "ALL"}]`, p.tempOrderLink, p.tempOrderChannel, "boost_views", "", [], "", "LAST", lc, postDiamondCost, isVip, isAdm); return res.status(200).send("OK"); }
 
-    // ---- FLOW 3: 📊 VOTE POLL ----
-    if (st === "WAIT_POLL_LINK") {
-      const chKey = extractChannelKey(text);
-      if (!chKey || !text.includes("t.me/")) { await sendBotMsg(token, cUid, `❌ Send valid Poll Link:`, buildCancelKeyboard()); return res.status(200).send("OK"); }
-      if (!isChannelUnlockedByUser(p, chKey)) { p.state = "IDLE"; await savePlayerState(dbUrl, basePath, cUid, p); await sendChannelLockedPrompt(token, cUid, chKey, chUnlockPrice, p.balance); return res.status(200).send("OK"); }
-      p.tempOrderLink = text; p.tempOrderChannel = chKey; p.state = "WAIT_POLL_OPT";
-      await savePlayerState(dbUrl, basePath, cUid, p);
-      await sendBotMsg(token, cUid, `📊 <b>STEP 2 OF 3: Send Poll Option Number (1, 2, 3...):</b>`, buildCancelKeyboard());
-      return res.status(200).send("OK");
-    }
-    if (st === "WAIT_POLL_OPT") {
-      const opt = text.replace(/\D/g, "");
-      if (!opt) { await sendBotMsg(token, cUid, `⚠️ Send valid option number:`, buildCancelKeyboard()); return res.status(200).send("OK"); }
-      p.tempPollOpt = opt; p.state = "WAIT_POLL_QTY";
-      await savePlayerState(dbUrl, basePath, cUid, p);
-      await sendBotMsg(token, cUid, `🔢 <b>STEP 3 OF 3: How many Poll Votes?</b>`, buildQuantityKeyboard());
-      return res.status(200).send("OK");
-    }
-    if (st === "WAIT_POLL_QTY") {
-      const limitCount = parseQuantityInput(text);
-      p.state = "IDLE";
-      await savePlayerState(dbUrl, basePath, cUid, p);
-      await executeSmmOrderWithDiamonds(dbUrl, basePath, b, p, cUid, `📊 Vote Poll (#${p.tempPollOpt}) [${limitCount || "ALL"}]`, p.tempOrderLink, p.tempOrderChannel, "vote_poll", "", [], p.tempPollOpt, "LAST", limitCount, postDiamondCost, isVip, isAdm);
-      return res.status(200).send("OK");
-    }
+    if (st === "WAIT_POLL_LINK") { const chKey = extractChannelKey(text); if (!chKey || !text.includes("t.me/")) { await sendBotMsg(token, cUid, `❌ Send valid Poll Link:`, buildCancelKeyboard()); return res.status(200).send("OK"); } if (!isChannelUnlockedByUser(p, chKey)) { p.state = "IDLE"; await savePlayerState(dbUrl, basePath, cUid, p); await sendChannelLockedPrompt(token, cUid, chKey, chUnlockPrice, p.balance); return res.status(200).send("OK"); } p.tempOrderLink = text; p.tempOrderChannel = chKey; p.state = "WAIT_POLL_OPT"; await savePlayerState(dbUrl, basePath, cUid, p); await sendBotMsg(token, cUid, `📊 STEP 2 OF 3: Send Poll Option Number:`, buildCancelKeyboard()); return res.status(200).send("OK"); }
+    if (st === "WAIT_POLL_OPT") { const opt = text.replace(/\D/g, ""); if (!opt) { await sendBotMsg(token, cUid, `⚠️ Send valid option number:`, buildCancelKeyboard()); return res.status(200).send("OK"); } p.tempPollOpt = opt; p.state = "WAIT_POLL_QTY"; await savePlayerState(dbUrl, basePath, cUid, p); await sendBotMsg(token, cUid, `🔢 STEP 3 OF 3: How many Votes?`, buildQuantityKeyboard()); return res.status(200).send("OK"); }
+    if (st === "WAIT_POLL_QTY") { const lc = parseQuantityInput(text); p.state = "IDLE"; await savePlayerState(dbUrl, basePath, cUid, p); await executeSmmOrderWithDiamonds(dbUrl, basePath, b, p, cUid, `📊 Vote Poll (#${p.tempPollOpt}) [${lc || "ALL"}]`, p.tempOrderLink, p.tempOrderChannel, "vote_poll", "", [], p.tempPollOpt, "LAST", lc, postDiamondCost, isVip, isAdm); return res.status(200).send("OK"); }
 
-    // ---- FLOW 4: 🔘 LINE VOTE ----
-    if (st === "WAIT_LINEVOTE_LINK") {
-      const chKey = extractChannelKey(text);
-      if (!chKey || !text.includes("t.me/")) { await sendBotMsg(token, cUid, `❌ Send valid Post Link:`, buildCancelKeyboard()); return res.status(200).send("OK"); }
-      if (!isChannelUnlockedByUser(p, chKey)) { p.state = "IDLE"; await savePlayerState(dbUrl, basePath, cUid, p); await sendChannelLockedPrompt(token, cUid, chKey, chUnlockPrice, p.balance); return res.status(200).send("OK"); }
-      p.tempOrderLink = text; p.tempOrderChannel = chKey; p.state = "WAIT_LINEVOTE_MODE";
-      await savePlayerState(dbUrl, basePath, cUid, p);
-      await sendBotMsg(token, cUid, `🔘 <b>STEP 2 OF 3: Which Inline Button to click?</b>`, buildLineVoteModeKeyboard());
-      return res.status(200).send("OK");
-    }
-    if (st === "WAIT_LINEVOTE_MODE") {
-      p.tempLineVoteMode = parseLineVoteModeInput(text); p.state = "WAIT_LINEVOTE_QTY";
-      await savePlayerState(dbUrl, basePath, cUid, p);
-      await sendBotMsg(token, cUid, `🔢 <b>STEP 3 OF 3: How many Line Votes?</b>`, buildQuantityKeyboard());
-      return res.status(200).send("OK");
-    }
-    if (st === "WAIT_LINEVOTE_QTY") {
-      const limitCount = parseQuantityInput(text);
-      p.state = "IDLE";
-      await savePlayerState(dbUrl, basePath, cUid, p);
-      await executeSmmOrderWithDiamonds(dbUrl, basePath, b, p, cUid, `🔘 Line Vote (Btn: ${p.tempLineVoteMode}) [${limitCount || "ALL"}]`, p.tempOrderLink, p.tempOrderChannel, "click_post_button", "", [], "", p.tempLineVoteMode, limitCount, postDiamondCost, isVip, isAdm);
-      return res.status(200).send("OK");
-    }
+    if (st === "WAIT_LINEVOTE_LINK") { const chKey = extractChannelKey(text); if (!chKey || !text.includes("t.me/")) { await sendBotMsg(token, cUid, `❌ Send valid Post Link:`, buildCancelKeyboard()); return res.status(200).send("OK"); } if (!isChannelUnlockedByUser(p, chKey)) { p.state = "IDLE"; await savePlayerState(dbUrl, basePath, cUid, p); await sendChannelLockedPrompt(token, cUid, chKey, chUnlockPrice, p.balance); return res.status(200).send("OK"); } p.tempOrderLink = text; p.tempOrderChannel = chKey; p.state = "WAIT_LINEVOTE_MODE"; await savePlayerState(dbUrl, basePath, cUid, p); await sendBotMsg(token, cUid, `🔘 STEP 2 OF 3: Which Inline Button?`, buildLineVoteModeKeyboard()); return res.status(200).send("OK"); }
+    if (st === "WAIT_LINEVOTE_MODE") { p.tempLineVoteMode = parseLineVoteModeInput(text); p.state = "WAIT_LINEVOTE_QTY"; await savePlayerState(dbUrl, basePath, cUid, p); await sendBotMsg(token, cUid, `🔢 STEP 3 OF 3: How many Line Votes?`, buildQuantityKeyboard()); return res.status(200).send("OK"); }
+    if (st === "WAIT_LINEVOTE_QTY") { const lc = parseQuantityInput(text); p.state = "IDLE"; await savePlayerState(dbUrl, basePath, cUid, p); await executeSmmOrderWithDiamonds(dbUrl, basePath, b, p, cUid, `🔘 Line Vote (${p.tempLineVoteMode}) [${lc || "ALL"}]`, p.tempOrderLink, p.tempOrderChannel, "click_post_button", "", [], "", p.tempLineVoteMode, lc, postDiamondCost, isVip, isAdm); return res.status(200).send("OK"); }
 
-    // ---- REDEEM 💎 CODE (CREDITS DIAMONDS ONLY — NEVER ₹!) ----
+    // ---- REDEEM GIFT CODE (HANDLES ₹, 💎, AND BOTH!) ----
     if (st === "WAIT_REDEEM_CODE") {
-      const codeKey = text.toUpperCase().trim();
       p.state = "IDLE";
       await savePlayerState(dbUrl, basePath, cUid, p);
-      const g = giftCodesMap[codeKey];
-      if (!g) { await sendBotMsg(token, cUid, `❌ Invalid or expired Promo Code!`, mainKb); return res.status(200).send("OK"); }
-      const usedArr = Array.isArray(g.used) ? g.used : [];
-      if (usedArr.map(String).includes(cUid)) { await sendBotMsg(token, cUid, `⚠️ Already redeemed!`, mainKb); return res.status(200).send("OK"); }
-      if (usedArr.length >= numOrDef(g.max, 1)) { await sendBotMsg(token, cUid, `❌ Max claims reached!`, mainKb); return res.status(200).send("OK"); }
-
-      usedArr.push(cUid); g.used = usedArr;
-      const amtDia = numOrDef(g.amount, 5);
-      p.diamonds = Number((numOrDef(p.diamonds, 0) + amtDia).toFixed(1));
-      addHistory(p, `🎟️ Promo (${codeKey}): +${fmtDia(amtDia)} 💎`);
-      await Promise.all([fbRequest(dbUrl, `${basePath}/giftCodesMap/${codeKey}`, "PUT", g), savePlayerState(dbUrl, basePath, cUid, p)]);
-      await sendBotMsg(token, cUid, `🎉 <b>PROMO CODE REDEEMED!</b>\n💎 Added: <code>+${fmtDia(amtDia)} 💎</code>\n💎 Total Diamonds: <code>${fmtDia(p.diamonds)} 💎</code>`, mainKb, TG_EFFECTS.PARTY);
+      await redeemGiftCodeForUser(dbUrl, basePath, b, p, giftCodesMap, cUid, text, mainKb);
       return res.status(200).send("OK");
     }
 
     if (st === "WAIT_SUPPORT_MSG") {
-      p.state = "IDLE";
-      await savePlayerState(dbUrl, basePath, cUid, p);
+      p.state = "IDLE"; await savePlayerState(dbUrl, basePath, cUid, p);
       const tId = "SUP" + Math.floor(10000 + Math.random() * 90000);
       await fbRequest(dbUrl, `${basePath}/supportTickets/${tId}`, "PUT", { id: tId, userId: cUid, userName: cName, username: cUname, message: text, date: timeStampStr() });
-      await sendBotMsg(token, cUid, `✅ <b>Sent to Admin!</b> You will get a reply here soon.`, mainKb);
-      await sendBotMsg(token, ownerId, `📩 <b>SUPPORT MESSAGE</b>\n👤 ${escHtml(cName)} (<code>${cUid}</code>)\n💬 ${escHtml(text)}`, { inline_keyboard: [[{ text: `↩️ Reply to ${cName}`, callback_data: `REPLY_USER|${cUid}` }]] });
+      await sendBotMsg(token, cUid, `✅ <b>Sent to Admin!</b>`, mainKb);
+      await sendBotMsg(token, ownerId, `📩 <b>SUPPORT</b>\n👤 ${escHtml(cName)} (<code>${cUid}</code>)\n💬 ${escHtml(text)}`, { inline_keyboard: [[{ text: `↩️ Reply to ${cName}`, callback_data: `REPLY_USER|${cUid}` }]] });
       return res.status(200).send("OK");
     }
 
     // ========================================================================
-    // 6. ADMIN MULTI-STEP HANDLERS
+    // 6. ADMIN MULTI-STEP HANDLERS (INCLUDES 4-STEP ₹ / 💎 / BOTH GIFT CREATOR!)
     // ========================================================================
     if (isAdm) {
-      if (st === "ADM_SET_POST_DIA") { b.postDiamondCost = Math.max(0.5, numOrDef(text, 1)); p.state = "IDLE"; await Promise.all([saveBotConfig(dbUrl, basePath, b), savePlayerState(dbUrl, basePath, cUid, p)]); await sendBotMsg(token, cUid, `✅ Per-Post Cost: <code>${fmtDia(b.postDiamondCost)} 💎</code>!`, buildAdminKeyboard()); return res.status(200).send("OK"); }
-      if (st === "ADM_SET_DIA_RATE") { b.diamondsPerRupee = Math.max(1, numOrDef(text, 10)); p.state = "IDLE"; await Promise.all([saveBotConfig(dbUrl, basePath, b), savePlayerState(dbUrl, basePath, cUid, p)]); await sendBotMsg(token, cUid, `✅ Exchange Rate: <code>₹1 = ${fmtDia(b.diamondsPerRupee)} 💎</code>!`, buildAdminKeyboard()); return res.status(200).send("OK"); }
+      // ---- STEP 1: CHOOSE GIFT TYPE (₹ / 💎 / BOTH) ----
+      if (st === "ADM_CODE_TYPE") {
+        let chosenType = "DIAMOND";
+        if (text.includes("Both") || text.includes("Combo")) chosenType = "BOTH";
+        else if (text.includes("₹")) chosenType = "RUPEE";
+        else if (text.includes("Diamond") || text.includes("💎")) chosenType = "DIAMOND";
+        else {
+          await sendBotMsg(token, cUid, `⚠️ Please select a Gift Code type from the buttons below:`, buildGiftTypeKeyboard());
+          return res.status(200).send("OK");
+        }
 
-      if (st === "ADM_MOD_DIA_UID") { p.tempModUid = text.replace(/\D/g, ""); p.state = "ADM_MOD_DIA_AMT"; await savePlayerState(dbUrl, basePath, cUid, p); await sendBotMsg(token, cUid, `💎 Send 💎 amount to Add (e.g. <code>50</code>) or Cut (e.g. <code>-10</code>):`, buildCancelKeyboard()); return res.status(200).send("OK"); }
+        p.tempCodeType = chosenType;
+        p.state = "ADM_CODE_NAME";
+        await savePlayerState(dbUrl, basePath, cUid, p);
+
+        await sendBotMsg(
+          token,
+          cUid,
+          `🎟️ <b>STEP 2 OF 4: ENTER GIFT CODE NAME</b>\n` +
+            `Type: <b>${chosenType === "RUPEE" ? "💰 ₹ Wallet" : chosenType === "BOTH" ? "🎁 Both (₹ + 💎)" : "💎 Diamonds"}</b>\n\n` +
+            `👇 Type a custom code (e.g. <code>KUMAR50</code>) OR tap <b>🎲 Auto Random Code</b>:`,
+          { keyboard: [[{ text: "🎲 Auto Random Code" }], [{ text: "❌ Cancel" }]], resize_keyboard: true }
+        );
+        return res.status(200).send("OK");
+      }
+
+      // ---- STEP 2: CODE NAME ----
+      if (st === "ADM_CODE_NAME") {
+        const cKey = text.includes("Auto Random") ? generateRandomGiftCode() : cleanGiftCodeKey(text);
+        if (!cKey || cKey.length < 3) {
+          await sendBotMsg(token, cUid, `⚠️ Code must be at least 3 letters/numbers (e.g. <code>WIN10</code>):`, buildCancelKeyboard());
+          return res.status(200).send("OK");
+        }
+        p.tempCodeName = cKey;
+        p.state = "ADM_CODE_AMT";
+        await savePlayerState(dbUrl, basePath, cUid, p);
+
+        const typ = p.tempCodeType || "DIAMOND";
+        const amtPrompt =
+          typ === "RUPEE"
+            ? `💰 <b>STEP 3 OF 4: Send ₹ Reward Amount</b> (e.g. <code>5</code> or <code>10</code>):`
+            : typ === "BOTH"
+            ? `🎁 <b>STEP 3 OF 4: Send <code>₹_AMOUNT 💎_AMOUNT</code></b> separated by space:\n• Example: <code>5 20</code> (gives ₹5 + 20 💎!)`
+            : `💎 <b>STEP 3 OF 4: Send 💎 Diamond Reward Amount</b> (e.g. <code>10</code>):`;
+
+        await sendBotMsg(token, cUid, amtPrompt, buildCancelKeyboard());
+        return res.status(200).send("OK");
+      }
+
+      // ---- STEP 3: REWARD AMOUNT(S) ----
+      if (st === "ADM_CODE_AMT") {
+        const typ = p.tempCodeType || "DIAMOND";
+        if (typ === "BOTH") {
+          const pts = text.split(/\s+/);
+          const rs = parseFloat(pts[0]);
+          const dia = parseFloat(pts[1]);
+          if (isNaN(rs) || isNaN(dia) || (rs <= 0 && dia <= 0)) {
+            await sendBotMsg(token, cUid, `⚠️ Send BOTH amounts separated by space (e.g. <code>5 20</code> for ₹5 + 20 💎):`, buildCancelKeyboard());
+            return res.status(200).send("OK");
+          }
+          p.tempCodeAmtRs = Math.max(0, Number(rs.toFixed(2)));
+          p.tempCodeAmtDia = Math.max(0, Number(dia.toFixed(1)));
+        } else if (typ === "RUPEE") {
+          const rs = parseFloat(text);
+          if (isNaN(rs) || rs <= 0) {
+            await sendBotMsg(token, cUid, `⚠️ Send a valid numeric ₹ amount (e.g. <code>5</code>):`, buildCancelKeyboard());
+            return res.status(200).send("OK");
+          }
+          p.tempCodeAmtRs = Number(rs.toFixed(2));
+          p.tempCodeAmtDia = 0;
+        } else {
+          const dia = parseFloat(text);
+          if (isNaN(dia) || dia <= 0) {
+            await sendBotMsg(token, cUid, `⚠️ Send a valid numeric 💎 amount (e.g. <code>10</code>):`, buildCancelKeyboard());
+            return res.status(200).send("OK");
+          }
+          p.tempCodeAmtRs = 0;
+          p.tempCodeAmtDia = Number(dia.toFixed(1));
+        }
+
+        p.state = "ADM_CODE_MAX";
+        await savePlayerState(dbUrl, basePath, cUid, p);
+        await sendBotMsg(token, cUid, `👥 <b>STEP 4 OF 4: Send Max Users Limit</b> (e.g. <code>10</code> or <code>50</code>):`, buildCancelKeyboard());
+        return res.status(200).send("OK");
+      }
+
+      // ---- STEP 4: MAX USERS -> SAVE + SEND DIRECT SHAREABLE CLAIM LINK! ----
+      if (st === "ADM_CODE_MAX") {
+        const cn = p.tempCodeName || generateRandomGiftCode();
+        const typ = p.tempCodeType || "DIAMOND";
+        const rsAmt = numOrDef(p.tempCodeAmtRs, 0);
+        const diaAmt = numOrDef(p.tempCodeAmtDia, 0);
+        const cm = Math.max(1, parseInt(text.replace(/\D/g, ""), 10) || 1);
+
+        const codeObj = {
+          code: cn,
+          type: typ,
+          amountRs: rsAmt,
+          amountDia: diaAmt,
+          amount: typ === "RUPEE" ? rsAmt : diaAmt,
+          max: cm,
+          used: [],
+          createdAt: timeStampStr()
+        };
+
+        p.state = "IDLE";
+        await Promise.all([
+          fbRequest(dbUrl, `${basePath}/giftCodesMap/${cn}`, "PUT", codeObj),
+          savePlayerState(dbUrl, basePath, cUid, p)
+        ]);
+
+        const giftLink = buildGiftDeepLink(b, cn);
+        const rewardSummary = describeGiftReward(codeObj);
+        const shareText = encodeURIComponent(`🎁 Free Gift Drop! Claim ${rewardSummary} instantly!\nCode: ${cn}`);
+
+        await sendBotMsg(
+          token,
+          cUid,
+          `╔══════════════════════════╗\n` +
+            `  🎟️ <b>GIFT CODE & LINK READY!</b>\n` +
+            `╚══════════════════════════╝\n\n` +
+            `🔑 <b>Gift Code:</b> <code>${escHtml(cn)}</code>\n` +
+            `🎁 <b>Reward:</b> <code>${escHtml(rewardSummary)}</code>\n` +
+            `👥 <b>Max Users:</b> <code>${cm} Users</code>\n` +
+            `━━━━━━━━━━━━━━━━━━━━━━━\n` +
+            `🔗 <b>1-Tap Claim Link (Copy & Share):</b>\n<code>${giftLink}</code>\n\n` +
+            `<i>Anyone who clicks the link above will claim ${escHtml(rewardSummary)} automatically!</i>`,
+          {
+            inline_keyboard: [
+              [{ text: `🎁 Test Claim Link (${rewardSummary})`, url: giftLink }],
+              [{ text: "📢 Share Gift Link to Channel/Friends", url: `https://t.me/share/url?url=${encodeURIComponent(giftLink)}&text=${shareText}` }]
+            ]
+          },
+          TG_EFFECTS.PARTY
+        );
+        await sendBotMsg(token, cUid, `👑 <b>Admin Panel Ready:</b>`, buildAdminKeyboard());
+        return res.status(200).send("OK");
+      }
+
+      // ---- DELETE GIFT CODE ----
+      if (st === "ADM_DEL_GIFT_CODE") {
+        const delKey = cleanGiftCodeKey(text);
+        p.state = "IDLE";
+        await savePlayerState(dbUrl, basePath, cUid, p);
+        if (delKey && giftCodesMap[delKey]) {
+          await fbRequest(dbUrl, `${basePath}/giftCodesMap/${delKey}`, "DELETE");
+          await sendBotMsg(token, cUid, `🗑️ <b>Deleted Gift Code:</b> <code>${escHtml(delKey)}</code>`, buildAdminKeyboard());
+        } else {
+          await sendBotMsg(token, cUid, `⚠️ Gift Code <code>${escHtml(text)}</code> not found.`, buildAdminKeyboard());
+        }
+        return res.status(200).send("OK");
+      }
+
+      if (st === "ADM_SET_POST_DIA") { b.postDiamondCost = Math.max(0.5, numOrDef(text, 1)); p.state = "IDLE"; await Promise.all([saveBotConfig(dbUrl, basePath, b), savePlayerState(dbUrl, basePath, cUid, p)]); await sendBotMsg(token, cUid, `✅ Per-Post Cost: <code>${fmtDia(b.postDiamondCost)} 💎</code>`, buildAdminKeyboard()); return res.status(200).send("OK"); }
+      if (st === "ADM_SET_DIA_RATE") { b.diamondsPerRupee = Math.max(1, numOrDef(text, 10)); p.state = "IDLE"; await Promise.all([saveBotConfig(dbUrl, basePath, b), savePlayerState(dbUrl, basePath, cUid, p)]); await sendBotMsg(token, cUid, `✅ Exchange Rate: <code>₹1 = ${fmtDia(b.diamondsPerRupee)} 💎</code>`, buildAdminKeyboard()); return res.status(200).send("OK"); }
+      if (st === "ADM_MOD_DIA_UID") { p.tempModUid = text.replace(/\D/g, ""); p.state = "ADM_MOD_DIA_AMT"; await savePlayerState(dbUrl, basePath, cUid, p); await sendBotMsg(token, cUid, `💎 Send 💎 amount (+50 or -10):`, buildCancelKeyboard()); return res.status(200).send("OK"); }
       if (st === "ADM_MOD_DIA_AMT") {
         const tUid = p.tempModUid || ""; const delta = parseFloat(text) || 0; p.state = "IDLE"; await savePlayerState(dbUrl, basePath, cUid, p);
         if (tUid) {
           const tp = getOrInitPlayer(players, b, tUid, "User " + tUid, "");
           tp.diamonds = Math.max(0, Number((numOrDef(tp.diamonds, 0) + delta).toFixed(1)));
           addHistory(tp, `👑 Admin: ${delta >= 0 ? "+" : ""}${fmtDia(delta)} 💎`);
-          await Promise.all([savePlayerState(dbUrl, basePath, tUid, tp), sendBotMsg(token, cUid, `✅ Updated <code>${tUid}</code> to <code>${fmtDia(tp.diamonds)} 💎</code>`, buildAdminKeyboard()), sendBotMsg(token, tUid, `💎 <b>Admin Updated Your Diamonds!</b>\nNew Balance: <code>${fmtDia(tp.diamonds)} 💎</code>`)]);
+          await Promise.all([savePlayerState(dbUrl, basePath, tUid, tp), sendBotMsg(token, cUid, `✅ Updated <code>${tUid}</code> to <code>${fmtDia(tp.diamonds)} 💎</code>`, buildAdminKeyboard()), sendBotMsg(token, tUid, `💎 <b>Admin Updated Diamonds:</b> <code>${fmtDia(tp.diamonds)} 💎</code>`)]);
         }
         return res.status(200).send("OK");
       }
@@ -2162,30 +1970,13 @@ export default async function handler(req, res) {
         if (!Array.isArray(b.vipUsers)) b.vipUsers = [];
         const tp = getOrInitPlayer(players, b, targetUid, "User " + targetUid, "");
         const idx = b.vipUsers.map(String).indexOf(targetUid);
-        if (idx === -1) {
-          b.vipUsers.push(targetUid); tp.isVip = true;
-          await Promise.all([saveBotConfig(dbUrl, basePath, b), savePlayerState(dbUrl, basePath, targetUid, tp), sendBotMsg(token, cUid, `👑 VIP Granted to <code>${targetUid}</code>!`, buildAdminKeyboard()), sendBotMsg(token, targetUid, `👑 <b>YOU ARE NOW A VIP MEMBER!</b>\nTap <b>👁️ Order View</b> to access 24/7 Auto Mode!`, null, TG_EFFECTS.PARTY)]);
-        } else {
-          b.vipUsers.splice(idx, 1); tp.isVip = false;
-          await Promise.all([saveBotConfig(dbUrl, basePath, b), savePlayerState(dbUrl, basePath, targetUid, tp), sendBotMsg(token, cUid, `🔒 Removed VIP from <code>${targetUid}</code>.`, buildAdminKeyboard())]);
-        }
+        if (idx === -1) { b.vipUsers.push(targetUid); tp.isVip = true; await Promise.all([saveBotConfig(dbUrl, basePath, b), savePlayerState(dbUrl, basePath, targetUid, tp), sendBotMsg(token, cUid, `👑 VIP Granted to <code>${targetUid}</code>!`, buildAdminKeyboard()), sendBotMsg(token, targetUid, `👑 <b>YOU ARE NOW A VIP MEMBER!</b>`, null, TG_EFFECTS.PARTY)]); }
+        else { b.vipUsers.splice(idx, 1); tp.isVip = false; await Promise.all([saveBotConfig(dbUrl, basePath, b), savePlayerState(dbUrl, basePath, targetUid, tp), sendBotMsg(token, cUid, `🔒 Removed VIP from <code>${targetUid}</code>.`, buildAdminKeyboard())]); }
         return res.status(200).send("OK");
       }
 
       if (st === "ADM_SET_AUTO_CH_PRICE") { b.autoChannelPrice = Math.max(1, numOrDef(text, 100)); p.state = "IDLE"; await Promise.all([saveBotConfig(dbUrl, basePath, b), savePlayerState(dbUrl, basePath, cUid, p)]); await sendBotMsg(token, cUid, `✅ VIP Auto Price: <code>₹${fmtRs(b.autoChannelPrice)}</code>`, buildAdminKeyboard()); return res.status(200).send("OK"); }
-
-      if (st === "ADM_REMOVE_AUTO_CH") {
-        const rmKey = sanitizeFirebaseKey(extractChannelKey(text) || text); p.state = "IDLE"; await savePlayerState(dbUrl, basePath, cUid, p);
-        if (rmKey && autoChannels[rmKey]) {
-          const obj = autoChannels[rmKey];
-          await fbRequest(dbUrl, `${basePath}/autoChannels/${rmKey}`, "DELETE");
-          if (obj.chatId) await fbRequest(dbUrl, `${basePath}/autoChannels/${sanitizeFirebaseKey(obj.chatId)}`, "DELETE");
-          if (obj.username) await fbRequest(dbUrl, `${basePath}/autoChannels/${sanitizeFirebaseKey(obj.username)}`, "DELETE");
-          await sendBotMsg(token, cUid, `🗑️ Removed Auto Channel: <code>${escHtml(text)}</code>`, buildAdminKeyboard());
-        } else await sendBotMsg(token, cUid, `ℹ️ Not found.`, buildAdminKeyboard());
-        return res.status(200).send("OK");
-      }
-
+      if (st === "ADM_REMOVE_AUTO_CH") { const rmKey = sanitizeFirebaseKey(extractChannelKey(text) || text); p.state = "IDLE"; await savePlayerState(dbUrl, basePath, cUid, p); if (rmKey && autoChannels[rmKey]) { const obj = autoChannels[rmKey]; await fbRequest(dbUrl, `${basePath}/autoChannels/${rmKey}`, "DELETE"); if (obj.chatId) await fbRequest(dbUrl, `${basePath}/autoChannels/${sanitizeFirebaseKey(obj.chatId)}`, "DELETE"); if (obj.username) await fbRequest(dbUrl, `${basePath}/autoChannels/${sanitizeFirebaseKey(obj.username)}`, "DELETE"); await sendBotMsg(token, cUid, `🗑️ Removed Auto Channel!`, buildAdminKeyboard()); } else await sendBotMsg(token, cUid, `ℹ️ Not found.`, buildAdminKeyboard()); return res.status(200).send("OK"); }
       if (st === "ADM_REPLY_USER") { const tUid = p.tempSupportUid || ""; p.state = "IDLE"; await savePlayerState(dbUrl, basePath, cUid, p); if (tUid) { await sendBotMsg(token, tUid, `👨‍💻 <b>ADMIN REPLY:</b>\n\n${escHtml(text)}`); await sendBotMsg(token, cUid, `✅ Delivered!`, buildAdminKeyboard()); } return res.status(200).send("OK"); }
       if (st === "ADM_ADD_PUB_CH") { let cId = text.trim(); if (!cId.startsWith("@")) cId = "@" + cId.replace("https://t.me/", "").replace("/", ""); if (!Array.isArray(b.channels)) b.channels = []; b.channels.push({ type: "PUBLIC", chatId: cId, link: "https://t.me/" + cId.replace("@", ""), title: `📢 Join ${cId}` }); p.state = "IDLE"; await Promise.all([saveBotConfig(dbUrl, basePath, b), savePlayerState(dbUrl, basePath, cUid, p)]); await sendBotMsg(token, cUid, `✅ Added <code>${escHtml(cId)}</code>!`, buildAdminKeyboard()); return res.status(200).send("OK"); }
       if (st === "ADM_ADD_PRIV_ID") { if (!text.startsWith("-100")) { await sendBotMsg(token, cUid, `⚠️ Must start with <code>-100</code>:`, buildCancelKeyboard()); return res.status(200).send("OK"); } p.tempPrivId = text.trim(); p.state = "ADM_ADD_PRIV_LINK"; await savePlayerState(dbUrl, basePath, cUid, p); await sendBotMsg(token, cUid, `🔗 STEP 2 OF 2: Send Invite Link:`, buildCancelKeyboard()); return res.status(200).send("OK"); }
@@ -2194,12 +1985,9 @@ export default async function handler(req, res) {
       if (st === "ADM_SET_CH_PRICE") { b.channelUnlockPrice = Math.max(0.1, numOrDef(text, 1)); p.state = "IDLE"; await Promise.all([saveBotConfig(dbUrl, basePath, b), savePlayerState(dbUrl, basePath, cUid, p)]); await sendBotMsg(token, cUid, `✅ Unlock Price: <code>₹${fmtRs(b.channelUnlockPrice)}</code>`, buildAdminKeyboard()); return res.status(200).send("OK"); }
       if (st === "ADM_SET_REFER") { b.referDiamonds = Math.max(0, numOrDef(text, 5)); p.state = "IDLE"; await Promise.all([saveBotConfig(dbUrl, basePath, b), savePlayerState(dbUrl, basePath, cUid, p)]); await sendBotMsg(token, cUid, `✅ Refer Bonus: <code>${fmtDia(b.referDiamonds)} 💎</code>`, buildAdminKeyboard()); return res.status(200).send("OK"); }
       if (st === "ADM_SET_DAILY") { b.dailyDiamonds = Math.max(0, numOrDef(text, 3)); p.state = "IDLE"; await Promise.all([saveBotConfig(dbUrl, basePath, b), savePlayerState(dbUrl, basePath, cUid, p)]); await sendBotMsg(token, cUid, `✅ Daily Bonus: <code>${fmtDia(b.dailyDiamonds)} 💎</code>`, buildAdminKeyboard()); return res.status(200).send("OK"); }
-      if (st === "ADM_CODE_NAME") { p.tempCodeName = text.toUpperCase().trim(); p.state = "ADM_CODE_AMT"; await savePlayerState(dbUrl, basePath, cUid, p); await sendBotMsg(token, cUid, `💎 STEP 2 OF 3: Send 💎 Diamond Reward Amount:`, buildCancelKeyboard()); return res.status(200).send("OK"); }
-      if (st === "ADM_CODE_AMT") { p.tempCodeAmt = Math.max(1, numOrDef(text, 5)); p.state = "ADM_CODE_MAX"; await savePlayerState(dbUrl, basePath, cUid, p); await sendBotMsg(token, cUid, `👥 STEP 3 OF 3: Send Max Users:`, buildCancelKeyboard()); return res.status(200).send("OK"); }
-      if (st === "ADM_CODE_MAX") { const cn = p.tempCodeName || "PROMO"; const ca = numOrDef(p.tempCodeAmt, 5); const cm = Math.max(1, parseInt(text, 10) || 1); p.state = "IDLE"; await Promise.all([fbRequest(dbUrl, `${basePath}/giftCodesMap/${cn}`, "PUT", { code: cn, amount: ca, max: cm, used: [] }), savePlayerState(dbUrl, basePath, cUid, p)]); await sendBotMsg(token, cUid, `🎟️ Created: <code>${cn}</code> (<code>${fmtDia(ca)} 💎</code> | Max ${cm})`, buildAdminKeyboard()); return res.status(200).send("OK"); }
       if (st === "ADM_SET_UPI") { b.upiId = text.trim(); p.state = "ADM_SET_QR"; await Promise.all([saveBotConfig(dbUrl, basePath, b), savePlayerState(dbUrl, basePath, cUid, p)]); await sendBotMsg(token, cUid, `📸 STEP 2 OF 2: Send QR Photo (or URL / <code>SKIP</code>):`, buildCancelKeyboard()); return res.status(200).send("OK"); }
       if (st === "ADM_SET_QR") { if (photoFileId) b.qrPhoto = photoFileId; else if (text.toUpperCase() !== "SKIP") b.qrPhoto = text.trim(); p.state = "IDLE"; await Promise.all([saveBotConfig(dbUrl, basePath, b), savePlayerState(dbUrl, basePath, cUid, p)]); await sendBotMsg(token, cUid, `✅ UPI & QR Saved!`, buildAdminKeyboard()); return res.status(200).send("OK"); }
-      if (st === "ADM_MOD_UID") { p.tempModUid = text.replace(/\D/g, ""); p.state = "ADM_MOD_AMT"; await savePlayerState(dbUrl, basePath, cUid, p); await sendBotMsg(token, cUid, `💰 Send ₹ Amount to Add/Cut (e.g. <code>50</code> or <code>-10</code>):`, buildCancelKeyboard()); return res.status(200).send("OK"); }
+      if (st === "ADM_MOD_UID") { p.tempModUid = text.replace(/\D/g, ""); p.state = "ADM_MOD_AMT"; await savePlayerState(dbUrl, basePath, cUid, p); await sendBotMsg(token, cUid, `💰 Send ₹ Amount (+50 or -10):`, buildCancelKeyboard()); return res.status(200).send("OK"); }
       if (st === "ADM_MOD_AMT") {
         const tUid = p.tempModUid || ""; const delta = parseFloat(text) || 0; p.state = "IDLE"; await savePlayerState(dbUrl, basePath, cUid, p);
         if (tUid) {
@@ -2221,19 +2009,11 @@ export default async function handler(req, res) {
       }
     }
 
-    // Direct Promo Code Check in IDLE state (Credits 💎 Diamonds)
-    const upperTxt = text.toUpperCase().trim();
-    if (giftCodesMap[upperTxt]) {
-      const g = giftCodesMap[upperTxt];
-      const usedArr = Array.isArray(g.used) ? g.used : [];
-      if (!usedArr.map(String).includes(cUid) && usedArr.length < numOrDef(g.max, 1)) {
-        usedArr.push(cUid); g.used = usedArr;
-        const amtDia = numOrDef(g.amount, 5);
-        p.diamonds = Number((numOrDef(p.diamonds, 0) + amtDia).toFixed(1));
-        await Promise.all([fbRequest(dbUrl, `${basePath}/giftCodesMap/${upperTxt}`, "PUT", g), savePlayerState(dbUrl, basePath, cUid, p)]);
-        await sendBotMsg(token, cUid, `🎉 <b>GIFT CODE REDEEMED!</b>\n💎 Added: <code>+${fmtDia(amtDia)} 💎</code>\n💎 Balance: <code>${fmtDia(p.diamonds)} 💎</code>`, mainKb, TG_EFFECTS.PARTY);
-        return res.status(200).send("OK");
-      }
+    // Direct Gift Code Check if user types a valid code in IDLE state (Handles ₹, 💎 & Both!)
+    const directKey = cleanGiftCodeKey(text);
+    if (directKey && giftCodesMap[directKey]) {
+      await redeemGiftCodeForUser(dbUrl, basePath, b, p, giftCodesMap, cUid, directKey, mainKb);
+      return res.status(200).send("OK");
     }
 
     await sendBotMsg(token, cUid, `⚡ <b>Choose an option from the menu below:</b>`, mainKb);
